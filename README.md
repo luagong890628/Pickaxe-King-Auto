@@ -349,6 +349,15 @@ console 會印「ADB 無回應（原因），重啟 adb server 後重試」、�
 - **修法**：測試改成 `cmd.exe /d /c .\launch.bat --dry-run`；BAT 本身不用改，實際使用時
   （Explorer、或路徑明確呼叫）本來就不靠 cwd 解析。已用 `cmd /c .\launch.bat` 與絕對路徑
   兩種方式確認同一份 BAT 行為一致。
+- **全專案掃過的結果**：這台環境下只有「**cwd 裡的裸檔名**」會中，其餘都安全。實測：裸檔名
+  `cmd /d /c cycle_fixed.py` → rc=1、stdout 空；相對路徑含目錄（`.venv\Scripts\python.exe`，
+  也就是 `DetectFieldGoal.bat` 的寫法）→ rc=0；絕對路徑（`Pickaxe-King-Auto.bat`、
+  `overnight_stall_test.bat` 都用 `%~dp0`，`pkauto.adb.adb_path()` 回絕對路徑）→ rc=0；
+  PATH 上的裸名（`powershell`、`netstat`、`node`、`npm.cmd`）→ rc=0，因為
+  `NoDefaultCurrentDirectoryInExePath` 只管 cwd 那一步，不動 PATH 搜尋。目前沒有任何一處還依賴 cwd 解析。
+- **未修的相鄰風險（待確認）**：`captures/overnight_stall_test.py::game_pids()` 把 `OSError`／逾時吞成
+  空清單，呼叫端把空清單當成「遊戲沒在跑」→ 照樣 `kill-server`。powershell 在 PATH 上時不會觸發，
+  但 PATH 壞掉或撞到那 60 秒逾時，就會靜默地在手勢途中砍 server（正是這支腳本開頭要避免的事）。
 
 ## 遊戲事實（使用者確認）
 
