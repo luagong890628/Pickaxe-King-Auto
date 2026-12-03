@@ -156,6 +156,10 @@ def detect_target(wait_s: float = 20.0) -> str:
     2026-11-26：整段都改成在 `wait_s` 內**重複**「看 devices → 掃 mDNS → connect 新端點」。
     舊版 mDNS 分支只掃一次，手機晚幾秒才註冊（或報的還是舊埠）就直接放棄，
     但手機其實開著；server 自己掛掉時也只看得到空的 devices（錯誤在 stderr）。
+
+    2026-12-03：server 開很久之後 mDNS 表會變空（手機在線上、指令也都通，只是
+    `adb mdns services` 什麼都沒有）——此時手機換埠就永遠找不到。實測重開一次 server
+    就重新發現（13 秒內接回），所以「沒有任何在線裝置且 mDNS 空」時先重開一次。
     """
     deadline = time.monotonic() + wait_s
     tried: list[str] = []
@@ -167,8 +171,11 @@ def detect_target(wait_s: float = 20.0) -> str:
         if serial:
             return serial
         error = stderr or error
-        if error and not restarted:
-            # `cannot connect to daemon` 之類：server 掛著時再怎麼掃 mDNS 都沒用，重開一次
+        # server 有錯時掃 mDNS 也沒用（而且這條指令可能一起卡住），直接跳過。
+        endpoints = [] if error else _mdns_endpoints()
+        if not restarted and (error or not endpoints):
+            # `cannot connect to daemon` 或 mDNS 表整個空掉：再怎麼掃都掃不到，重開一次 server。
+            # 此刻沒有任何在線裝置，砍掉 transport 沒有代價。
             restart_server()
             restarted = True
             error = ""
@@ -176,7 +183,7 @@ def detect_target(wait_s: float = 20.0) -> str:
             continue
         # 2026-11-23 實測：server 重開後同一個無線裝置只會以 IP:PORT 註冊，名稱別名不存在；
         # 直接回名稱會讓之後每一條指令都 `device '...' not found`，所以一律回 devices 裡在線的那個。
-        for _name, endpoint in _mdns_endpoints():
+        for _name, endpoint in endpoints:
             if endpoint in tried:
                 continue        # 每次都重掃：手機換埠時新埠才會被連上
             tried.append(endpoint)

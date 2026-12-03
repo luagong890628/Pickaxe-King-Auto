@@ -446,8 +446,6 @@ class DetectTargetTest(unittest.TestCase):
         """2026-11-26：手機開著但 mDNS 晚幾秒才註冊／中間換埠，舊碼掃一次就報找不到裝置。"""
         got, calls = self.detect_over_time([
             completed(0, stdout=b'List of devices attached\n'),
-            completed(0, stdout=b'List of discovered mdns services\n'),
-            completed(0, stdout=b'List of devices attached\n'),
             completed(0, stdout=self.MDNS_SERVICES),
             completed(0, stdout=b'connected to 192.168.18.21:41951\n'),
             completed(0, stdout=b'List of devices attached\n'),
@@ -462,6 +460,23 @@ class DetectTargetTest(unittest.TestCase):
         self.assertEqual(got, '192.168.18.21:42549')
         self.assertIn(['adb.exe', 'connect', '192.168.18.21:41951'], calls)
         self.assertIn(['adb.exe', 'connect', '192.168.18.21:42549'], calls)
+
+    def test_restarts_server_when_mdns_table_is_empty(self):
+        """2026-12-03：server 開久了 mDNS 表會變空，換埠後永遠找不到；重開一次就重新發現。"""
+        got, calls = self.detect_over_time([
+            completed(0, stdout=b'List of devices attached\n'),
+            completed(0, stdout=b'List of discovered mdns services\n'),
+            completed(0),                       # kill-server
+            completed(0),                       # start-server
+            completed(0, stdout=b'List of devices attached\n'),
+            completed(0, stdout=self.MDNS_SERVICES),
+            completed(0, stdout=b'connected to 192.168.18.21:41951\n'),
+            completed(0, stdout=b'List of devices attached\n'),
+            completed(0, stdout=b'List of devices attached\n'
+                                + self.MDNS.encode() + b'\tdevice\n'),
+        ])
+        self.assertEqual(got, self.MDNS)
+        self.assertEqual(calls.count(['adb.exe', 'kill-server']), 1)
 
     def test_auto_started_server_is_not_treated_as_error(self):
         """`adb devices` 自己把 server 拉起來時 rc=0、stderr 有 `daemon not running` —— 不能因此重設 server。"""
