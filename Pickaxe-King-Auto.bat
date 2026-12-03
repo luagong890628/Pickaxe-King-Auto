@@ -25,7 +25,31 @@ echo Detecting phone (wireless debugging preferred, USB as fallback)...
 set "TARGET="
 for /f "delims=" %%t in ('"%PY%" -m pkauto.adb') do set "TARGET=%%t"
 if not defined TARGET goto no_device
+goto start
 
+:no_device
+echo.
+echo No device found.
+echo Automatic detection could not find the phone.
+echo   Wireless: turn on Wireless debugging on the phone, then try again.
+echo   USB: check the cable and allow USB debugging on the phone.
+echo   You can also type the target yourself (see the phone's Wireless debugging screen).
+echo.
+
+:manual
+set "TARGET="
+set /p "TARGET=Enter IP:PORT or serial (Enter to quit): "
+if not defined TARGET goto no_target
+echo %TARGET% | find ":" >nul
+if not errorlevel 1 "%ADB%" connect %TARGET% >nul 2>&1
+set "STATE="
+for /f "delims=" %%s in ('"%ADB%" -s %TARGET% get-state 2^>nul') do set "STATE=%%s"
+if not defined STATE set "STATE=unknown"
+if "%STATE%"=="device" goto start
+echo Cannot use %TARGET% (adb state: %STATE%).
+goto manual
+
+:start
 echo Connected: %TARGET%
 set "ANDROID_SERIAL=%TARGET%"
 echo.
@@ -52,11 +76,9 @@ echo Press Enter to close
 set /p "_="
 exit /b 1
 
-:no_device
+:no_target
 echo.
-echo No device found.
-echo Wireless: turn on Wireless debugging on the phone (no port input needed).
-echo USB: check the cable and allow USB debugging on the phone.
+echo No device selected.
 echo Press Enter to close
 set /p "_="
 exit /b 1

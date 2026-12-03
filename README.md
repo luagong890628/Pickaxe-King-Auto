@@ -120,6 +120,7 @@ REFRESH = {"village": 100, "start": 100, "farm": 240,
 **雙擊 `Pickaxe-King-Auto.bat`：完全不用輸入，它會自動偵測手機，按一個 Enter 就啟動，開始無限循環**（遊戲開著即可），不再預設四小時結束。
 偵測由 `pkauto/adb.py` 的 `detect_target()` 負責（啟動器呼叫 `python -m pkauto.adb`），優先序：**無線偵錯的 mDNS 名稱 → 無線 IP:PORT → USB**。mDNS 名稱（`adb-<序號>-<後綴>._adb-tls-connect._tcp`）**跨埠跳動穩定**，所以不需要手輸埠號，也不需要固定埠 5555。實測：3 分鐘內換了 11 個埠，名稱全程不變；埠穩定後用名稱連續 16 次指令全成功。
 找不到任何裝置時會停下來並提示要開無線偵錯或接 USB，不會靜默繼續。
+自動偵測失敗時（例如手機連 mDNS 廣告都掉掉），啟動器會請你**手動輸入 `IP:PORT` 或序號**（手機的無線偵錯畫面上就有），輸入後先用 `adb -s <target> get-state` 確認狀態是 `device` 才啟動；不是 `device` 會顯示實際狀態並重新詢問，直接按 Enter 則放棄。正常情況仍是完全不用輸入。
 2026-12-03 實測：server 開很久之後 `adb mdns services` 會整個變空（手機在線上、ping 通、只是埠已換），這段空窗期再怎麼等也掃不到。現在偵測到「沒有任何在線裝置且 mDNS 空」時會先 `kill-server`／`start-server` 一次重新發現，實測 15–16 秒接回（當時手機的埠從 44643 變成 36021，全程沒有輸入埠號）。
 adb 沿用 scrcpy 內附的 `D:/Tools/scrcpy-win64-v3.3.4/adb.exe`（36.0.0），可用 `PKAUTO_ADB` 覆寫。啟動器會先檢查本機 ADB server；若沒有回應，在啟動階段執行一次 `kill-server`／`start-server` 後重新檢查。
 採集途中 adb 這一層若斷掉，由 `pkauto/adb.py` 自動恢復並重送那一個指令（見下方說明），不會整個流程中斷。啟動器把偵測到的 target 設為 `ANDROID_SERIAL`；有設定時每個指令都以 `adb -s TARGET` 固定 transport。

@@ -67,6 +67,39 @@ class LauncherInputTest(unittest.TestCase):
         self.assertIn('No device found.', output)
         self.assertNotIn('RUN ', output)
 
+    def fake_adb_with_get_state(self, root, state='device'):
+        fake_adb = root / 'fake-adb.bat'
+        fake_adb.write_bytes((
+            '@echo off\r\n'
+            'if "%~1"=="server-status" exit /b 0\r\n'
+            'if "%~1"=="connect" (echo connected to %~2& exit /b 0)\r\n'
+            f'if "%~1"=="-s" if "%~3"=="get-state" (echo {state}& exit /b 0)\r\n'
+            'exit /b 1\r\n'
+        ).encode('ascii'))
+        return fake_adb
+
+    def test_manual_entry_when_auto_detect_finds_nothing(self):
+        """自動偵測找不到（手機沒宣告 mDNS）時仍可手動輸入，且必須真的 `device` 才啟動。"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_adb = self.fake_adb_with_get_state(root)
+            output, rc = self.run_launcher(inputs='192.168.18.21:40001\n\n', target='',
+                                           fake_adb=fake_adb)
+        self.assertEqual(rc, 0, output)
+        self.assertIn('Enter IP:PORT or serial', output)
+        self.assertIn('Connected: 192.168.18.21:40001', output)
+        self.assertIn('RUN 192.168.18.21:40001 --dry-run', output)
+
+    def test_manual_entry_rejects_unusable_target_then_quits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_adb = self.fake_adb_with_get_state(root, state='offline')
+            output, rc = self.run_launcher(inputs='192.168.18.21:40001\n\n', target='',
+                                           fake_adb=fake_adb)
+        self.assertEqual(rc, 1, output)
+        self.assertIn('Cannot use 192.168.18.21:40001 (adb state: offline).', output)
+        self.assertNotIn('RUN ', output)
+
     def test_bat_has_no_mode_or_port_prompt(self):
         source = (Path(__file__).resolve().parents[1] / 'Pickaxe-King-Auto.bat').read_text(encoding='ascii')
         self.assertIn(ADB_LINE, source)
