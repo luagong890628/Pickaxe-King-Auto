@@ -62,12 +62,12 @@ class SpeedProfileTest(unittest.TestCase):
         self.assertEqual([(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
                          [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']])
 
-    def test_farm_fill_covers_three_bands(self):
-        # 三條橫線各東 700 → 西 700；線與線之間往北：2、3 排 375px、1、2 排 188px
+    def test_farm_fill_covers_row5_alone_then_two_bands(self):
+        # 第 5 排單排掃一趟，再北 278 到 3、4 之間、北 377 到 1、2 之間
         bands = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('R', 'L')]
         self.assertEqual(bands, [('R', 700.0), ('L', 700.0)] * 3)
         moves = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('N', 'S')]
-        self.assertEqual(moves, [('N', 95.0), ('N', 375.0), ('N', 188.0)])
+        self.assertEqual(moves, [('N', 278.0), ('N', 377.0)])
 
     def test_long_movement_is_one_gesture_without_sleep(self):
         with (patch.object(cf, 'MEASURE', False), patch.object(cf.adb, 'swipe') as swipe,
