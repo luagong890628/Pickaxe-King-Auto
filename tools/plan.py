@@ -25,10 +25,9 @@ def area_seconds(area):
             continue
         d, px, _ = cf.route_act(act)
         t += cf.hold_ms(px, cf.route_drag(area, i)) / 1000 + OVERHEAD
-    if area in cf.FILL_LEGS:
-        for _ in range(cf.FILL_PAIRS):
-            for d, px in cf.FILL_ROUTE[area]:
-                t += cf.hold_ms(px, cf.FARM_DRAG) / 1000 + OVERHEAD
+    if area in cf.FILL_ROUTE:
+        for d, px in cf.FILL_ROUTE[area]:
+            t += cf.hold_ms(px, cf.FARM_DRAG) / 1000 + OVERHEAD
     return t
 
 

@@ -96,17 +96,19 @@ class IslandFillerContractTest(unittest.TestCase):
     def test_switch_island_excludes_only_island_just_left(self):
         self.assertEqual(cf.choose_island({"ice"}), "shark")
 
-    def test_farm_fill_pairs_is_not_shortened_by_deadline(self):
-        self.assertEqual(cf.FILL_PAIRS, 4)
+    def test_farm_fill_route_is_not_shortened_by_deadline(self):
+        # 採收路線固定：4、5 排之間 → 2、3 排之間 → 1、2 排之間
+        self.assertEqual(cf.FILL_ROUTE["farm"][0], ("S", 560.0))
+        self.assertEqual([d for d, _ in cf.FILL_ROUTE["farm"]].count("R"), 3)
 
-    def test_farm_fill_executes_four_harvest_pairs(self):
+    def test_farm_fill_executes_the_whole_route_once(self):
         calls = []
         with patch.object(cf, "leg", side_effect=lambda img, d, px, rec, label, **kw:
                           calls.append((d, px)) or img):
             cf.fill_cycle("farm", lambda _: None, None)
-        self.assertEqual(calls, [("R", 700.0), ("L", 700.0)] * 4)
+        self.assertEqual(calls, list(cf.FILL_ROUTE["farm"]))
 
-    def test_farm_complete_area_is_entry_plus_exactly_four_pairs(self):
+    def test_farm_complete_area_is_entry_plus_fill_route(self):
         calls = []
         with (patch.object(cf, 'teleport'), patch.object(cf, 'MEASURE', False),
               patch.object(cf, 'leg', side_effect=lambda img, d, px, rec, label, **kw:
@@ -114,7 +116,7 @@ class IslandFillerContractTest(unittest.TestCase):
             cf.run_area('farm', lambda _: None)
         self.assertEqual(calls, [('N', 600.0, cf.ENTRY_DRAG),
                                  ('L', 350.0, cf.FARM_DRAG)] +
-                         [('R', 700.0, cf.FARM_DRAG), ('L', 700.0, cf.FARM_DRAG)] * 4)
+                         [(d, px, cf.FARM_DRAG) for d, px in cf.FILL_ROUTE['farm']])
 
     def exercise_filler(self, seconds, deadline, choices, cooldown=lambda: True,
                         visited=None):

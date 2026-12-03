@@ -128,10 +128,21 @@ MEASURE_TEMPLATE = False   # True＝量測一律走範本比對（慢 0.8s/段�
 DIRS = {"N": (0, -1), "S": (0, 1), "L": (-1, 0), "R": (1, 0)}
 NAMES = {"N": "北", "S": "南", "L": "西", "R": "東"}
 
-# ---- 自由農場 A：進場後執行固定組數採收循環，不是補時間 ----
-FILL_LEGS = {"farm": (3, 4)}   # 每組採收循環的邏輯段號：東 700 → 西 700
-FILL_PAIRS = 4                 # 正式採收：4 組循環（不含進場兩步）
-FILL_ROUTE = {"farm": (("R", 700.0), ("L", 700.0))}
+# ---- 自由農場 A：進場後照固定順序掃過 5 排作物（不是補時間）----
+# 2026-12-03 使用者：作物從 2 排變 5 排，舊版「第 1、2 排之間來回」只顧得到最上面兩排。
+# 揮鎬一次吃前後兩排 → 走在「兩排中間那條線」就顧得到兩排，所以三條線掃完 5 排：
+#   第 4、5 排之間 → 第 2、3 排之間 → 第 1、2 排之間（使用者指定，反過來也可以）。
+# 排距由截圖量測（captures/farm_layout，5 排 y 中心 716/889/1090/1269/1458）：
+#   1、2 之間 → 2、3 之間 188px；2、3 → 4、5 之間 375px；1、2 → 4、5 之間 560px。
+# 每條線東 700 → 西 700 來回（跟舊版同一個節奏），走完回到同一端，所以線與線之間是純南北位移。
+FILL_ROUTE = {"farm": (
+    ("S", 560.0),                 # 進場位置（1、2 排之間）→ 4、5 排之間
+    ("R", 700.0), ("L", 700.0),
+    ("N", 375.0),                 # → 2、3 排之間
+    ("R", 700.0), ("L", 700.0),
+    ("N", 188.0),                 # → 1、2 排之間
+    ("R", 700.0), ("L", 700.0),
+)}
 
 # ---- 里程模型：距離 → 按住時間（由 SPEED_TABLE 換算） ----
 # 同場兩次實測（2026-10-21，run_leg.py village 1 2 --template）：
@@ -579,13 +590,11 @@ def leg(img, d, px, rec, label, drag_len=None, settle=None):
     return img
 
 
-def fill_cycle(area, rec, img, pairs=None):
-    """執行固定組數的正式採收循環；FILL_PAIRS 不代表額外補時。"""
-    legs = FILL_ROUTE[area]
-    for _ in range(FILL_PAIRS if pairs is None else pairs):
-        for d, px in legs:
-            img = leg(img, d, px, rec, f"{LABEL[area]}採收循環",
-                      drag_len=FARM_DRAG, settle=0)
+def fill_cycle(area, rec, img):
+    """照 FILL_ROUTE 走一次採收路線（自由農場A：三條橫線各來回一趟）。"""
+    for d, px in FILL_ROUTE[area]:
+        img = leg(img, d, px, rec, f"{LABEL[area]}採收",
+                  drag_len=FARM_DRAG, settle=0)
     return img
 
 
@@ -644,7 +653,7 @@ def run_area(area, rec, no_pearl=False):
             img = leg(img, d, px, rec, LABEL[area],
                       drag_len=route_drag(area, i),
                       settle=route_settle(area, i))
-    if area in FILL_LEGS:
+    if area in FILL_ROUTE:
         img = fill_cycle(area, rec, img)
     return first_cut, img
 
@@ -765,8 +774,9 @@ def main():
                 s_ = route_settle(area, i)
                 dwell = f"／停 {s_:g}s" if s_ else ""
                 print(f"  {i}. {NAMES[d]} {px:.0f}px → 拖 {drag:g}px／按住 {hold_ms(px, drag)}ms{tag}{dwell}")
-            if area in FILL_LEGS:
-                print(f"  正式採收：{FILL_PAIRS} 組東 700 → 西 700（不含進場）")
+            if area in FILL_ROUTE:
+                print(f"  正式採收（拖 {FARM_DRAG:g}px，不含進場）："
+                      + " → ".join(f"{NAMES[d]} {px:.0f}" for d, px in FILL_ROUTE[area]))
         print(f"珍珠：往西 {PEARL_WEST:.0f} → 點 {REST_TAP}（等 {PEARL_WAIT:g}s）→ 往東 {PEARL_EAST:.0f}"
               f"（拖 {PEARL_DRAG}px → {speed_of(PEARL_DRAG):.1f}px/秒，"
               f"冷卻 {PEARL_COOLDOWN/60:.0f} 分鐘；第一輪一定拿）")

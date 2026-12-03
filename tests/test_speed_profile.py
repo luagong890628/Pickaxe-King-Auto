@@ -34,16 +34,16 @@ class SpeedProfileTest(unittest.TestCase):
                     cf.main()
             finally:
                 os.chdir(cwd)
-        expected = [(a, i, act) for a in ('village', 'start', 'farm')
+        expected = [(cf.route_act(act)[:2], cf.route_drag(a, i), cf.route_settle(a, i))
+                    for a in ('village', 'start', 'farm')
                     for i, act in enumerate(cf.ROUTES[a], 1) if act[0] != 'REST']
-        # 農場走完固定路線後，再補固定組數的 3、4 段來回（同一組速度、不停頓）
-        expected += [('farm', n, act) for _ in range(cf.FILL_PAIRS)
-                     for n, act in enumerate(cf.FILL_ROUTE['farm'], 3)]
+        # 農場走完進場後，再照 FILL_ROUTE 掃三條橫線（同一組速度、不停頓）
+        expected += [((d, px), cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']]
         self.assertEqual(len(calls), len(expected))
-        for (d, px, kw), (area, i, act) in zip(calls, expected):
-            self.assertEqual((d, px), cf.route_act(act)[:2])
-            self.assertEqual(kw.get('drag_len', cf.DRAG_LEN), (cf.FARM_DRAG if area == 'farm' and i >= 3 else cf.route_drag(area, i)))
-            self.assertEqual(kw['settle'], cf.route_settle(area, i))
+        for (d, px, kw), (want, drag, settle) in zip(calls, expected):
+            self.assertEqual((d, px), want)
+            self.assertEqual(kw.get('drag_len', cf.DRAG_LEN), drag)
+            self.assertEqual(kw['settle'], settle)
 
     def test_farm_route_distances_and_per_leg_drag(self):
         self.assertEqual(cf.ROUTES['farm'],
@@ -51,24 +51,24 @@ class SpeedProfileTest(unittest.TestCase):
         self.assertEqual([cf.route_drag('farm', n) for n in (1, 2)],
                          [cf.ENTRY_DRAG, cf.FARM_DRAG])
 
-    def test_farm_fill_repeats_legs_3_4_by_fixed_pairs(self):
+    def test_farm_fill_walks_whole_route_with_farm_drag(self):
         calls = []
 
         def leg(img, d, px, rec, label, **kwargs):
             calls.append((d, px, kwargs))
 
         with patch.object(cf, 'leg', side_effect=leg):
-            cf.fill_cycle('farm', lambda o: None, None, pairs=2)
-
-        # 一組＝第 3 段（東 700）＋第 4 段（西 700），拖曳都 300、停頓照 route_settle
-        self.assertEqual([(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
-                         [('R', 700.0, cf.FARM_DRAG, cf.route_settle('farm', 3)),
-                          ('L', 700.0, cf.FARM_DRAG, cf.route_settle('farm', 4))] * 2)
-
-    def test_farm_fill_defaults_to_configured_pair_count(self):
-        with patch.object(cf, 'leg') as leg:
             cf.fill_cycle('farm', lambda o: None, None)
-        self.assertEqual(leg.call_count, cf.FILL_PAIRS * len(cf.FILL_LEGS['farm']))
+
+        self.assertEqual([(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
+                         [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']])
+
+    def test_farm_fill_covers_three_bands(self):
+        # 三條橫線各東 700 → 西 700；線與線之間往北：2、3 排 375px、1、2 排 188px
+        bands = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('R', 'L')]
+        self.assertEqual(bands, [('R', 700.0), ('L', 700.0)] * 3)
+        moves = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('N', 'S')]
+        self.assertEqual(moves, [('S', 560.0), ('N', 375.0), ('N', 188.0)])
 
     def test_long_movement_is_one_gesture_without_sleep(self):
         with (patch.object(cf, 'MEASURE', False), patch.object(cf.adb, 'swipe') as swipe,
