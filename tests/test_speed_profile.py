@@ -46,10 +46,9 @@ class SpeedProfileTest(unittest.TestCase):
             self.assertEqual(kw['settle'], settle)
 
     def test_farm_route_distances_and_per_leg_drag(self):
-        self.assertEqual(cf.ROUTES['farm'],
-                         [('N', 600.0), ('L', 350.0)])
-        self.assertEqual([cf.route_drag('farm', n) for n in (1, 2)],
-                         [cf.ENTRY_DRAG, cf.FARM_DRAG])
+        # 傳送落點已站在第 5 排，進場只剩往西 350 對齊排尾（'L' 進場段用 ENTRY_WEST_DRAG）
+        self.assertEqual(cf.ROUTES['farm'], [('L', 350.0)])
+        self.assertEqual(cf.route_drag('farm', 1), cf.ENTRY_WEST_DRAG)
 
     def test_farm_fill_walks_whole_route_with_farm_drag(self):
         calls = []
@@ -68,7 +67,7 @@ class SpeedProfileTest(unittest.TestCase):
         bands = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('R', 'L')]
         self.assertEqual(bands, [('R', 700.0), ('L', 700.0)] * 3)
         moves = [act for act in cf.FILL_ROUTE['farm'] if act[0] in ('N', 'S')]
-        self.assertEqual(moves, [('S', 560.0), ('N', 375.0), ('N', 188.0)])
+        self.assertEqual(moves, [('N', 95.0), ('N', 375.0), ('N', 188.0)])
 
     def test_long_movement_is_one_gesture_without_sleep(self):
         with (patch.object(cf, 'MEASURE', False), patch.object(cf.adb, 'swipe') as swipe,
