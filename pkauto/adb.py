@@ -33,6 +33,9 @@ NOT_DELIVERED_MARKERS = DAEMON_MARKERS + DEVICE_STATE_MARKERS
 SERVER_RESTART_ATTEMPTS = 3     # 最多重試幾次
 SERVER_RESTART_DELAY = 1.5      # 每次重試前等裝置重新列舉（秒）
 MDNS_TLS_SUFFIX = "._adb-tls-connect._tcp"
+# 這台手機的序號（設定 → 關於手機 → 狀態）。同網段可能有別台也開無線偵錯，
+# 偵測只接受這一台；換手機時改這裡，或設 PKAUTO_SERIAL 覆寫。
+DEFAULT_SERIAL = "R5GL15085ZJ"
 
 DEFAULT_ADB = r"D:/Tools/scrcpy-win64-v3.3.4/adb.exe"
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
@@ -40,6 +43,11 @@ CAPTURES = Path(__file__).resolve().parent.parent / "captures"
 
 def adb_path() -> str:
     return os.environ.get("PKAUTO_ADB", DEFAULT_ADB)
+
+
+def expected_serial() -> str:
+    """要用的手機序號；`PKAUTO_SERIAL` 可覆寫，設成空字串代表不指定（接受任何在線裝置）。"""
+    return os.environ.get("PKAUTO_SERIAL", DEFAULT_SERIAL).strip()
 
 
 def _command(args) -> list[str]:
@@ -137,11 +145,29 @@ def _mdns_endpoints() -> list[tuple[str, str]]:
     return found
 
 
-def _pick_serial(online: list[str]) -> str | None:
-    """優先序：無線偵錯的 mDNS 名稱 → 無線 IP:PORT → USB。"""
+def _device_serial(target: str) -> str:
+    """問手機自己的序號（`IP:PORT` 這種 serial 字面上看不出是哪一台）。"""
+    try:
+        r = subprocess.run([adb_path(), "-s", target, "shell", "getprop", "ro.serialno"],
+                           capture_output=True, timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+    return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else ""
+
+
+def _is_wanted(target: str, wanted: str) -> bool:
+    """這台是不是要用的那一台；`wanted` 空字串代表不指定（接受任何在線裝置）。"""
+    if not wanted:
+        return True
+    # mDNS 名稱 `adb-<序號>-<後綴>` 與 USB serial 都直接含序號，不必多問手機。
+    return wanted in target or _device_serial(target) == wanted
+
+
+def _pick_serial(online: list[str], wanted: str = "") -> str | None:
+    """優先序：無線偵錯的 mDNS 名稱 → 無線 IP:PORT → USB；`wanted` 有值時只挑那台。"""
     for pick in (lambda s: s.endswith(MDNS_TLS_SUFFIX), lambda s: ":" in s, lambda s: True):
         for serial in online:
-            if pick(serial):
+            if pick(serial) and _is_wanted(serial, wanted):
                 return serial
     return None
 
@@ -160,20 +186,26 @@ def detect_target(wait_s: float = 20.0) -> str:
     2026-12-03：server 開很久之後 mDNS 表會變空（手機在線上、指令也都通，只是
     `adb mdns services` 什麼都沒有）——此時手機換埠就永遠找不到。實測重開一次 server
     就重新發現（13 秒內接回），所以「沒有任何在線裝置且 mDNS 空」時先重開一次。
+
+    2026-12-03（二）：同一個網路下可能有別台手機也開著無線偵錯。現在只接受序號為
+    `expected_serial()` 的那一台：別台的 mDNS 端點連都不連（連上去會多一個 transport，
+    之後可能點到別人的手機），在線清單裡挑不到就繼續等／最後報錯，不會退而求其次。
     """
     deadline = time.monotonic() + wait_s
+    wanted = expected_serial()
     tried: list[str] = []
     error = ""
     restarted = False
     while True:
         online, stderr = _devices()
-        serial = _pick_serial(online)
+        serial = _pick_serial(online, wanted)
         if serial:
             return serial
         error = stderr or error
         # server 有錯時掃 mDNS 也沒用（而且這條指令可能一起卡住），直接跳過。
-        endpoints = [] if error else _mdns_endpoints()
-        if not restarted and (error or not endpoints):
+        discovered = [] if error else _mdns_endpoints()
+        endpoints = [ep for ep in discovered if not wanted or wanted in ep[0]]
+        if not restarted and (error or not discovered):
             # `cannot connect to daemon` 或 mDNS 表整個空掉：再怎麼掃都掃不到，重開一次 server。
             # 此刻沒有任何在線裝置，砍掉 transport 沒有代價。
             restart_server()
@@ -196,7 +228,8 @@ def detect_target(wait_s: float = 20.0) -> str:
         if time.monotonic() >= deadline:
             break
         time.sleep(1.0)
-    detail = "devices 沒有在線裝置"
+    detail = (f"沒有序號 {wanted} 的裝置（同網段別台已跳過）" if wanted
+              else "devices 沒有在線裝置")
     detail += f"、mDNS 端點試過 {', '.join(tried)}" if tried else "、mDNS 也掃不到服務"
     if error:
         detail += f"、adb 錯誤：{error.splitlines()[0]}"

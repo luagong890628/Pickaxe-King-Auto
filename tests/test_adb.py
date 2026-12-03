@@ -332,15 +332,28 @@ class AdbPathTest(unittest.TestCase):
 
 
 class DetectTargetTest(unittest.TestCase):
-    """自動偵測：優先 mDNS 名稱，其次無線 IP:PORT，最後 USB；使用者不需輸入埠號。"""
+    """自動偵測：優先 mDNS 名稱，其次無線 IP:PORT，最後 USB；只接受自己的序號。"""
 
     MDNS = 'adb-R5GL15085ZJ-QZEuM7._adb-tls-connect._tcp'
+    SERIAL = adb.DEFAULT_SERIAL
+
+    def _detect(self, stdout, serial_of=None, env=None):
+        """devices 一律回 stdout；`getprop ro.serialno` 交給 serial_of(target)。"""
+        serial_of = serial_of or (lambda target: self.SERIAL)
+
+        def run(argv, **_kwargs):
+            if argv[-2:] == ['getprop', 'ro.serialno']:
+                return completed(0, stdout=(serial_of(argv[2]) + '\n').encode())
+            return completed(0, stdout=stdout)
+
+        with patch.dict(adb.os.environ, env or {}, clear=True):
+            with patch.object(adb, 'adb_path', return_value='adb.exe'):
+                with patch.object(adb.subprocess, 'run', side_effect=run):
+                    with patch.object(adb.time, 'sleep'):
+                        return adb.detect_target(wait_s=0)
 
     def detect(self, stdout):
-        with patch.object(adb, 'adb_path', return_value='adb.exe'):
-            with patch.object(adb.subprocess, 'run', return_value=completed(0, stdout=stdout)):
-                with patch.object(adb.time, 'sleep'):
-                    return adb.detect_target(wait_s=0)
+        return self._detect(stdout)
 
     def test_prefers_mdns_name_over_ip_port_and_usb(self):
         out = (b'List of devices attached\n'
@@ -366,13 +379,16 @@ class DetectTargetTest(unittest.TestCase):
                b'R5GL15085ZJ\tdevice\n')
         self.assertEqual(self.detect(out), 'R5GL15085ZJ')
 
-    def detect_with_responses(self, responses):
+    def detect_with_responses(self, responses, serial_of=None):
         """依序回放 adb 輸出；多要一次回應就 IndexError（= 呼叫順序變了）。"""
+        serial_of = serial_of or (lambda target: self.SERIAL)
         calls = []
         queue = list(responses)
 
         def run(argv, **_kwargs):
             calls.append(argv)
+            if argv[-2:] == ['getprop', 'ro.serialno']:
+                return completed(0, stdout=(serial_of(argv[2]) + '\n').encode())
             return queue.pop(0)
 
         with patch.object(adb, 'adb_path', return_value='adb.exe'):
@@ -424,14 +440,17 @@ class DetectTargetTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '找不到任何 adb 裝置'):
             self.detect(b'List of devices attached\n')
 
-    def detect_over_time(self, responses, wait_s=5.0):
+    def detect_over_time(self, responses, wait_s=5.0, serial_of=None):
         """假時鐘：monotonic 每呼叫一次前進 1 秒，讓重試的路徑可預測。"""
+        serial_of = serial_of or (lambda target: self.SERIAL)
         calls = []
         queue = list(responses)
         clock = itertools.count()
 
         def run(argv, **_kwargs):
             calls.append(argv)
+            if argv[-2:] == ['getprop', 'ro.serialno']:
+                return completed(0, stdout=(serial_of(argv[2]) + '\n').encode())
             return queue.pop(0)
 
         with patch.dict(adb.os.environ, {}, clear=True):
@@ -502,6 +521,93 @@ class DetectTargetTest(unittest.TestCase):
         self.assertEqual(got, self.MDNS)
         self.assertIn(['adb.exe', 'kill-server'], calls)
         self.assertIn(['adb.exe', 'start-server'], calls)
+
+    def test_ignores_other_phones_on_the_same_network(self):
+        """同網段別台也開無線偵錯時，只挑序號相符的那一台（別台排在前面也一樣）。"""
+        other = 'adb-OTHERPHONE1234-ABCDEF._adb-tls-connect._tcp'
+        out = (b'List of devices attached\n'
+               + other.encode() + b'\tdevice\n'
+               b'192.168.18.55:41234\tdevice\n'
+               + self.MDNS.encode() + b'\tdevice\n')
+        got = self._detect(out, lambda target: self.SERIAL
+                           if target.startswith('192.168.18.21:') else 'OTHERPHONE1234')
+        self.assertEqual(got, self.MDNS)
+
+    def test_falls_back_to_own_ip_port_when_another_phone_is_connected(self):
+        """名稱不在線時退到 IP:PORT，但仍必須是序號相符的那一個。"""
+        out = (b'List of devices attached\n'
+               b'192.168.18.55:41234\tdevice\n'
+               b'192.168.18.21:36021\tdevice\n')
+        got = self._detect(out, lambda target: self.SERIAL
+                           if target.startswith('192.168.18.21:') else 'OTHERPHONE1234')
+        self.assertEqual(got, '192.168.18.21:36021')
+
+    def test_does_not_connect_to_other_phones_mdns_endpoint(self):
+        """別台手機的 mDNS 端點連都不連，否則會多一個 transport 可能被誤點。"""
+        services = (b'List of discovered mdns services\n'
+                    b'adb-OTHERPHONE1234-ABCDEF\t_adb-tls-connect._tcp\t192.168.18.55:41234\n'
+                    b'adb-R5GL15085ZJ-QZEuM7\t_adb-tls-connect._tcp\t192.168.18.21:41951\n')
+        got, calls = self.detect_with_responses([
+            completed(0, stdout=b'List of devices attached\n'),
+            completed(0, stdout=services),
+            completed(0, stdout=b'connected to 192.168.18.21:41951\n'),
+            completed(0, stdout=b'List of devices attached\n'
+                                + self.MDNS.encode() + b'\tdevice\n'),
+        ])
+        self.assertEqual(got, self.MDNS)
+        self.assertIn(['adb.exe', 'connect', '192.168.18.21:41951'], calls)
+        self.assertNotIn(['adb.exe', 'connect', '192.168.18.55:41234'], calls)
+
+    def test_reports_when_only_other_phones_are_online(self):
+        """只有別台手機時要報錯，不能退而求其次去點別人的手機。"""
+        calls = []
+        other_devices = b'List of devices attached\n192.168.18.55:41234\tdevice\n'
+        other_mdns = (b'List of discovered mdns services\n'
+                      b'adb-OTHERPHONE1234-ABCDEF\t_adb-tls-connect._tcp\t192.168.18.55:41234\n')
+        queue = []
+        for _ in range(4):
+            queue += [completed(0, stdout=other_devices), completed(0, stdout=other_mdns)]
+        clock = itertools.count()
+
+        def run(argv, **_kwargs):
+            calls.append(argv)
+            if argv[-2:] == ['getprop', 'ro.serialno']:
+                return completed(0, stdout=b'OTHERPHONE1234\n')
+            return queue.pop(0)
+
+        with self.assertRaisesRegex(RuntimeError, self.SERIAL):
+            with patch.dict(adb.os.environ, {}, clear=True):
+                with patch.object(adb, 'adb_path', return_value='adb.exe'):
+                    with patch.object(adb.subprocess, 'run', side_effect=run):
+                        with patch.object(adb.time, 'sleep'):
+                            with patch.object(adb.time, 'monotonic',
+                                              side_effect=lambda: next(clock)):
+                                adb.detect_target(wait_s=3.0)
+        self.assertFalse([call for call in calls if 'connect' in call])
+
+    def test_empty_serial_disables_the_pin(self):
+        """`PKAUTO_SERIAL` 設成空字串＝不指定裝置（維持舊行為）。"""
+        other = 'adb-OTHERPHONE1234-ABCDEF._adb-tls-connect._tcp'
+        got = self._detect(
+            b'List of devices attached\n' + other.encode() + b'\tdevice\n',
+            lambda target: 'OTHERPHONE1234', env={'PKAUTO_SERIAL': ''})
+        self.assertEqual(got, other)
+
+
+class ExpectedSerialTest(unittest.TestCase):
+    """序號固定為這台手機，可被 `PKAUTO_SERIAL` 覆寫或清空。"""
+
+    def test_default_is_this_phone(self):
+        with patch.dict(adb.os.environ, {}, clear=True):
+            self.assertEqual(adb.expected_serial(), 'R5GL15085ZJ')
+
+    def test_override_trims_whitespace(self):
+        with patch.dict(adb.os.environ, {'PKAUTO_SERIAL': ' OTHER9 '}, clear=True):
+            self.assertEqual(adb.expected_serial(), 'OTHER9')
+
+    def test_empty_override_means_any_device(self):
+        with patch.dict(adb.os.environ, {'PKAUTO_SERIAL': ''}, clear=True):
+            self.assertEqual(adb.expected_serial(), '')
 
 
 if __name__ == '__main__':

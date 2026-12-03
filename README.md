@@ -123,6 +123,7 @@ REFRESH = {"village": 100, "start": 100, "farm": 240,
 自動偵測失敗時（例如手機連 mDNS 廣告都掉掉），啟動器會請你**手動輸入 `IP:PORT` 或序號**（手機的無線偵錯畫面上就有），輸入後先用 `adb -s <target> get-state` 確認狀態是 `device` 才啟動；不是 `device` 會顯示實際狀態並重新詢問，直接按 Enter 則放棄。正常情況仍是完全不用輸入。
 2026-12-03 實測：server 開很久之後 `adb mdns services` 會整個變空（手機在線上、ping 通、只是埠已換），這段空窗期再怎麼等也掃不到。現在偵測到「沒有任何在線裝置且 mDNS 空」時會先 `kill-server`／`start-server` 一次重新發現，實測 15–16 秒接回（當時手機的埠從 44643 變成 36021，全程沒有輸入埠號）。
 adb 沿用 scrcpy 內附的 `D:/Tools/scrcpy-win64-v3.3.4/adb.exe`（36.0.0），可用 `PKAUTO_ADB` 覆寫。啟動器會先檢查本機 ADB server；若沒有回應，在啟動階段執行一次 `kill-server`／`start-server` 後重新檢查。
+2026-12-03（二）：同一個網路下可能還有別台手機開著無線偵錯，所以偵測**只接受序號 `R5GL15085ZJ` 的裝置**（`pkauto.adb.expected_serial()`）。mDNS 名稱（`adb-<序號>-…`）與 USB serial 直接比字串；`IP:PORT` 字面上看不出是哪一台，會先 `adb -s <target> shell getprop ro.serialno` 確認。別台手機的 mDNS 端點**連都不連**（連上去會多一個 transport，之後可能點到別人的手機），在線清單裡挑不到就繼續等、最後報錯，不會退而求其次。錯誤訊息會寫明「沒有序號 R5GL15085ZJ 的裝置（同網段別台已跳過）」，之後才走手動輸入。換手機時改 `DEFAULT_SERIAL`，或臨時設環境變數 `PKAUTO_SERIAL=<序號>`（設成空字串＝不指定裝置）。
 採集途中 adb 這一層若斷掉，由 `pkauto/adb.py` 自動恢復並重送那一個指令（見下方說明），不會整個流程中斷。啟動器把偵測到的 target 設為 `ANDROID_SERIAL`；有設定時每個指令都以 `adb -s TARGET` 固定 transport。
 停止：先點選執行視窗，再按 Ctrl+C，程式會中止當前流程並關閉 log，不必等整輪跑完。
 console 只印開始、輪次、傳送到哪、開始採集（結束時印收工）；逐段細節仍寫在 `captures/*/log.jsonl`，要看即時逐段加 `--verbose`。
