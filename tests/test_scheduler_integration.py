@@ -174,12 +174,17 @@ class SchedulerIntegrationTest(unittest.TestCase):
         self.assertIn(movement[-1][2:4], legal)
 
     def test_real_main_filler_and_run_area_have_one_village_transfer(self):
-        clock, events = self.real_main_events(2.3)
+        # 3.5 分鐘：只看冰雪魔像、鯊魚、怪物島 A 時，第二趟小村莊落在 252 秒左右，
+        # 2.3 分鐘還沒回到村裏（舊版五座島時村莊較早回來）。
+        clock, events = self.real_main_events(3.5)
         transfers = [point for kind, point, _ in events if kind == 'tap' and point in cf.TILE.values()]
         village = cf.TILE['village']
         self.assertIn(cf.TILE['ice'], transfers)
         self.assertEqual(transfers.count(village), 2)  # initial village + exactly one return
         self.assertFalse(any(a == b == village for a, b in zip(transfers, transfers[1:])))
+        # 鴨子島、松露島暫停中（ISLANDS_PAUSED）：完全不會傳送過去。
+        self.assertNotIn(cf.TILE['duck'], transfers)
+        self.assertNotIn(cf.TILE['truffle'], transfers)
         self.assertFalse(any(s > 14 for s in clock.sleeps if s != cf.REST_WAIT))
 
     def test_real_filler_path_switches_without_immediate_repeats(self):

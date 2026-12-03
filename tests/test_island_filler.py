@@ -7,30 +7,46 @@ import cycle_fixed as cf
 
 class IslandFillerContractTest(unittest.TestCase):
     def test_fixed_order_round_robin(self):
-        """固定順序：冰雪 → 鯊魚 → 鴨子 → 松露 → 冰雪…（排除剛離開的那座）。"""
+        """固定順序：冰雪 → 鯊魚 → 怪物島A（鴨子、松露暫停）→ 繞回第一座。"""
+        self.assertEqual(cf.islands_active(), ("ice", "shark", "monster_a"))
         self.assertEqual(cf.choose_island(), "ice")
         self.assertEqual(cf.choose_island({"ice"}), "shark")
-        self.assertEqual(cf.choose_island({"shark"}), "duck")
-        self.assertEqual(cf.choose_island({"duck"}), "truffle")
-        self.assertEqual(cf.choose_island({"truffle"}), "monster_a")
+        self.assertEqual(cf.choose_island({"shark"}), "monster_a")
         self.assertEqual(cf.choose_island({"monster_a"}), "ice")     # 繞回第一座
 
     def test_reverse_window_order(self):
         self.assertEqual(cf.choose_island(reverse=True), "monster_a")
-        self.assertEqual(cf.choose_island({"monster_a"}, reverse=True), "truffle")
-        self.assertEqual(cf.choose_island({"truffle"}, reverse=True), "duck")
-        self.assertEqual(cf.choose_island({"truffle", "duck"}, reverse=True), "shark")
+        self.assertEqual(cf.choose_island({"monster_a"}, reverse=True), "shark")
+        self.assertEqual(cf.choose_island({"shark"}, reverse=True), "ice")
+        self.assertEqual(cf.choose_island({"monster_a", "shark"}, reverse=True), "ice")
 
     def test_selection_ignores_respawn_time(self):
         """不把重生時間寫成門檻：就算剛剛才去過，下一座照樣是固定順序的下一座。"""
         self.assertEqual(cf.REFRESH["ice"], 0.0)
         self.assertEqual(cf.choose_island({"ice"}), "shark")
-        self.assertEqual(cf.choose_island({"ice", "shark"}), "duck")
+        self.assertEqual(cf.choose_island({"ice", "shark"}), "monster_a")
+
+    def test_paused_islands_are_never_chosen_but_keep_their_routes(self):
+        """使用者 2026-12-03：四島只留冰雪魔像、鯊魚；鴨子、松露路線留著但不排程。"""
+        self.assertEqual(cf.ISLANDS_PAUSED, ("duck", "truffle"))
+        visited, chosen = set(), []
+        while True:
+            area = cf.choose_island(visited)
+            if area is None:
+                break
+            chosen.append(area)
+            visited.add(area)
+        self.assertEqual(chosen, ["ice", "shark", "monster_a"])
+        self.assertNotIn("duck", chosen)
+        self.assertNotIn("truffle", chosen)
+        self.assertTrue(cf.ROUTES["duck"] and cf.ROUTES["truffle"])
+        self.assertEqual(cf.TILE["duck"], (1066, 1830))
+        self.assertEqual(cf.TILE["truffle"], (711, 1830))
 
     def test_skips_islands_without_route(self):
-        with patch.dict(cf.ROUTES, {"duck": []}, clear=False):
-            self.assertEqual(cf.choose_island({"shark"}), "truffle")
-            self.assertEqual(cf.choose_island({"truffle"}), "monster_a")
+        with patch.dict(cf.ROUTES, {"monster_a": []}, clear=False):
+            self.assertEqual(cf.choose_island({"shark"}), "ice")      # 繞回第一座
+            self.assertIsNone(cf.choose_island({"ice", "shark"}))
 
     def test_returns_none_when_no_island_has_route(self):
         empty = {a: [] for a in cf.ISLANDS}
@@ -154,7 +170,7 @@ class IslandFillerContractTest(unittest.TestCase):
         self.assertEqual(runtime[-1]['circle'], 4)
 
     def test_all_islands_used_up_returns_without_reentry(self):
-        """四座都逛過（choose_island 回 None）→ 直接回主區，不再原地重複繞。"""
+        """可去的島都逛過（choose_island 回 None）→ 直接回主區，不再原地重複繞。"""
         moves, transfers, rows, _, worked = self.exercise_filler(3.0, 200.0, ['ice', None])
         self.assertTrue(worked)
         self.assertEqual(transfers, [('ice', 100.0)])
@@ -162,7 +178,7 @@ class IslandFillerContractTest(unittest.TestCase):
         self.assertEqual(rows[-1]['decision'], 'return')
 
     def test_one_trip_per_island_per_window(self):
-        """同一個窗口內每座島只去一次：逛完四座就回主區（實測一趟約 15 秒）。"""
+        """同一個窗口內每座島只去一次：逛完全部可去的島就回主區（實測一趟約 15 秒）。"""
         now = [100.0]
         transfers = []
         visited = set()
@@ -180,10 +196,10 @@ class IslandFillerContractTest(unittest.TestCase):
             again = cf.run_island_filler(lambda _: None, 1000.0, visited)
 
         self.assertTrue(worked)
-        self.assertEqual(transfers, list(cf.ISLANDS))     # 固定順序、四座各一次
-        self.assertEqual(visited, set(cf.ISLANDS))
+        self.assertEqual(transfers, list(cf.islands_active()))     # 固定順序、每座各一次
+        self.assertEqual(visited, set(cf.islands_active()))
         self.assertFalse(again)                            # 同一個窗口再問就沒島可去
-        self.assertEqual(transfers, list(cf.ISLANDS))      # 不會再傳送
+        self.assertEqual(transfers, list(cf.islands_active()))      # 不會再傳送
 
     def test_main_cycles_one_is_primary_three_only(self):
         self.assertEqual(cf.primary_cycle_limit(1), 3)

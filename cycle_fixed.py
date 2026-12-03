@@ -237,6 +237,9 @@ START_PREFIX = [
 # 不用權重抽選或重生時間門檻；同一窗口每座島只去一次，全部走過就回主區等樹。
 # 路線還空著的島排程器會自動跳過（不會傳送過去發呆）。
 ISLANDS = ("ice", "shark", "duck", "truffle", "monster_a")
+# 暫停中的島：路線、座標、刷新設定全部保留，但是排程器不會傳送過去。
+# 使用者 2026-12-03：四島只留冰雪魔像、鯊魚。要恢復某一座就把它從這裡拿掉。
+ISLANDS_PAUSED = ("duck", "truffle")
 ISLAND_ENTRY_LEGS = 2
 ISLAND_SHRINK_PX = 100.0       # 每個循環的每段距離向內縮 100px
 ISLAND_MIN_DWELL = 13.0        # 至少停留 13 秒，保留傳送冷卻安全緩衝
@@ -326,20 +329,22 @@ def _overdue(area, now, last):
     return (now - last.get(area, float("-inf"))) / r
 
 
+def islands_active():
+    """排程器真正會去的島：有路線（ROUTES）而且沒被暫停（ISLANDS_PAUSED）。"""
+    return tuple(a for a in ISLANDS if ROUTES.get(a) and a not in ISLANDS_PAUSED)
+
+
 def choose_island(excluded=None, reverse=False):
-    """依窗口方向挑下一座未走過的島，排除集合內的島。"""
+    """依窗口方向挑下一座未走過、且沒有暫停的島，排除集合內的島。"""
     excluded = set() if excluded is None else set(excluded)
-    order = ISLANDS[::-1] if reverse else ISLANDS
-    valid = [a for a in order if ROUTES.get(a)]
-    if not valid:
-        return None
+    order = islands_active()[::-1] if reverse else islands_active()
     start = 0
     for i, area in enumerate(order):
         if area in excluded:
             start = i + 1
     for i in range(len(order)):
         area = order[(start + i) % len(order)]
-        if area not in excluded and ROUTES.get(area):
+        if area not in excluded:
             return area
     return None
 
@@ -773,15 +778,21 @@ def main():
             r = REFRESH[a]
             mark = ""
             if a in ISLANDS:
-                mark = "　← 空檔才去" + ("" if ROUTES.get(a) else "，路線待填（跳過）")
+                if a in ISLANDS_PAUSED:
+                    mark = "　← 暫停中（不會去）"
+                else:
+                    mark = "　← 空檔才去" + ("" if ROUTES.get(a) else "，路線待填（跳過）")
             print(f"  {LABEL[a]:8s} 刷新 {r:5.0f}s"
                   + ("（隨時可去）" if r <= 0 else "") + mark)
         print(f"  {'珍珠':8s} 冷卻 {PEARL_COOLDOWN:5.0f}s（附掛在小村莊，不會單獨跑一趟）")
-        print(f"  島嶼順序：{' → '.join(ISLAND_LABEL[a] for a in ISLANDS)}"
+        print(f"  島嶼順序：{' → '.join(ISLAND_LABEL[a] for a in islands_active())}"
               f"（固定順序；不抽選、不設重生門檻、同一個窗口內不回頭）")
-        print(f"  補空檔規則：一個窗口內每座島只去一次 → 最多 {len(ISLANDS)} 趟"
-              f"（一趟約 {ISLAND_TRIP_SECONDS:g}s，四趟約 "
-              f"{len(ISLANDS) * ISLAND_TRIP_SECONDS:g}s；逛完就回主區等樹）")
+        if ISLANDS_PAUSED:
+            print(f"  暫停中：{'、'.join(ISLAND_LABEL[a] for a in ISLANDS_PAUSED)}"
+                  f"（路線保留，排程器不會傳送過去）")
+        print(f"  補空檔規則：一個窗口內每座島只去一次 → 最多 {len(islands_active())} 趟"
+              f"（一趟約 {ISLAND_TRIP_SECONDS:g}s，{len(islands_active())} 趟約 "
+              f"{len(islands_active()) * ISLAND_TRIP_SECONDS:g}s；逛完就回主區等樹）")
         print(f"　固定座標：愛心{HEART} 休息{REST_TAP}")
         return
 
