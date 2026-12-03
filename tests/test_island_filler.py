@@ -99,7 +99,8 @@ class IslandFillerContractTest(unittest.TestCase):
     def test_farm_fill_route_is_not_shortened_by_deadline(self):
         # 採收路線固定：4、5 排之間 → 2、3 排之間 → 1、2 排之間
         self.assertEqual(cf.FILL_ROUTE["farm"][0], ("R", 700.0))
-        self.assertEqual([d for d, _ in cf.FILL_ROUTE["farm"]].count("R"), 3)
+        # 2（第 5 排）＋ 4 ＋ 4（上面兩組）＝ 10 趟東向
+        self.assertEqual([d for d, _ in cf.FILL_ROUTE["farm"]].count("R"), 10)
 
     def test_farm_fill_executes_the_whole_route_once(self):
         calls = []
