@@ -141,7 +141,7 @@ NAMES = {"N": "北", "S": "南", "L": "西", "R": "東"}
 # 兩組方向相反（第一組往東收尾、第二組往西收尾），往北那一步不用先奔回同一個端點。
 FARM_TRIPS = {"row5": 2, "bands": 3}
 FARM_BAND_PX = 700.0
-FARM_NORTH_PX = 120.0     # 2026-12-03 使用者指定（原本 278／377）
+FARM_NORTH_PX = 200.0     # 2026-12-03 使用者指定（120 實跑後不夠，兩段都改 200）
 FILL_ROUTE = {"farm": tuple(
     [("R", FARM_BAND_PX), ("L", FARM_BAND_PX)] * FARM_TRIPS["row5"]   # 傳送落點＝第 5 排
     + [("N", FARM_NORTH_PX)]                                      # → 第 3、4 排那一帶
