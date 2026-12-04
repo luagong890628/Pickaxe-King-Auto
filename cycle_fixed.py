@@ -141,13 +141,16 @@ NAMES = {"N": "北", "S": "南", "L": "西", "R": "東"}
 # 兩組方向相反（第一組往東收尾、第二組往西收尾），往北那一步不用先奔回同一個端點。
 FARM_TRIPS = {"row5": 2, "bands": 3}
 FARM_BAND_PX = 700.0
-FARM_NORTH_PX = 200.0     # 2026-12-03 使用者指定（120 實跑後不夠，兩段都改 200）
+# 往北兩段維持「第一段短、第二段長」的比例（量測排距 278 : 377 ≈ 1 : 1.36），
+# 只是整體縮到約九成（使用者 2026-12-03：之前改成相等或大幅縮短都不行，比照原比例小幅降低）。
+FARM_NORTH_PX = 250.0     # 第 5 排 → 第 3、4 排那一帶（原 278）
+FARM_NORTH2_PX = 340.0    # → 第 1、2 排那一帶（原 377）
 FILL_ROUTE = {"farm": tuple(
     [("R", FARM_BAND_PX), ("L", FARM_BAND_PX)] * FARM_TRIPS["row5"]   # 傳送落點＝第 5 排
     + [("N", FARM_NORTH_PX)]                                      # → 第 3、4 排那一帶
     + [("R", FARM_BAND_PX), ("L", FARM_BAND_PX)] * FARM_TRIPS["bands"]
     + [("R", FARM_BAND_PX)]                                       # 最後一趟單向，停在東端
-    + [("N", FARM_NORTH_PX)]                                      # → 第 1、2 排那一帶
+    + [("N", FARM_NORTH2_PX)]                                     # → 第 1、2 排那一帶
     + [("L", FARM_BAND_PX), ("R", FARM_BAND_PX)] * FARM_TRIPS["bands"]
     + [("L", FARM_BAND_PX)]                                       # 停在西端
 )}
