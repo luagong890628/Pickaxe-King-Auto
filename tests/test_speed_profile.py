@@ -63,13 +63,13 @@ class SpeedProfileTest(unittest.TestCase):
                          [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']])
 
     def test_farm_fill_covers_row5_alone_then_two_bands(self):
-        # 第 5 排單排 2 趟來回（單排只要兩排線的一半），再北 278 到 3、4 之間、北 377 到 1、2 之間，各 4 趟
+        # 第 5 排 2 趟來回 → 北 120 → 3 趟來回＋單趟（停東端）→ 北 120 → 反向往 3 趟來回＋單趟（停西端）
         route = cf.FILL_ROUTE['farm']
         self.assertEqual(route[:4], (('R', 700.0), ('L', 700.0)) * 2)
-        self.assertEqual(route[4], ('N', 278.0))
-        self.assertEqual(route[5:13], (('R', 700.0), ('L', 700.0)) * 4)
-        self.assertEqual(route[13], ('N', 377.0))
-        self.assertEqual(route[14:], (('R', 700.0), ('L', 700.0)) * 4)
+        self.assertEqual(route[4], ('N', 120.0))
+        self.assertEqual(route[5:12], (('R', 700.0), ('L', 700.0)) * 3 + (('R', 700.0),))
+        self.assertEqual(route[12], ('N', 120.0))
+        self.assertEqual(route[13:], (('L', 700.0), ('R', 700.0)) * 3 + (('L', 700.0),))
 
     def test_long_movement_is_one_gesture_without_sleep(self):
         with (patch.object(cf, 'MEASURE', False), patch.object(cf.adb, 'swipe') as swipe,
