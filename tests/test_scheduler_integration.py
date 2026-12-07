@@ -161,8 +161,11 @@ class SchedulerIntegrationTest(unittest.TestCase):
     def test_real_main_minutes_expiry_on_island_stops_without_village_transfer(self):
         clock, events = self.real_main_events(1.5)
         transfers = [(point, at) for kind, point, at in events if kind == 'tap' and point in cf.TILE.values()]
+        # 到期時間 90s（clock 從 100 起算）；規則允許「正在補島就先把當前圈與最低停留做完」，
+        # 所以上限＝到期＋一趟島＋最低停留，不是固定秒數（林內改快後，到期會落在島上不同位置）。
         self.assertGreaterEqual(clock.now, 190.0)
-        self.assertLess(clock.now, 210.0)
+        self.assertLess(clock.now,
+                        100.0 + 90.0 + cf.ISLAND_TRIP_SECONDS + cf.ISLAND_MIN_DWELL)
         self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 1)
         self.assertIn(transfers[-1][0], [cf.TILE[a] for a in cf.ISLANDS])
         movement = [args for kind, args, _ in events if kind == 'swipe' and args[:2] == cf.DRAG]

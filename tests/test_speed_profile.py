@@ -159,23 +159,22 @@ class PerLegSettleTest(unittest.TestCase):
         self.assertEqual(cf.route_settle('village', 1), 0.0)
         self.assertEqual(cf.route_settle('village', 18), 0.0)
 
-    def test_slowed_legs_use_slow_drag(self):
-        # 2026-10-26：原本靠停頓補刀的段，改成降速取代停頓
-        # 2026-10-31：慢段由拖 120 放寬到拖 150（278px/秒），林內一般段同時 150 → 180
-        for n in (3, 5, 7, 11, 14, 15, 17):
-            self.assertEqual(cf.route_drag('village', n), cf.SLOW_DRAG)
-        # 其餘林內段用該區預設（FOREST_DRAG）
-        for n in (4, 6, 8, 9, 10, 12, 13, 16, 18):
+    def test_all_forest_legs_use_forest_drag(self):
+        # 2026-12-08 使用者「走得速度全部改 180」→ 林內不再有拖 150 的慢段
+        for n in range(3, len(cf.ROUTES['village']) + 1):
             self.assertEqual(cf.route_drag('village', n), cf.FOREST_DRAG)
+        # 進場兩段維持原本的專用拖曳
+        self.assertEqual(cf.route_drag('village', 1), cf.ENTRY_DRAG)
+        self.assertEqual(cf.route_drag('village', 2), cf.ENTRY_WEST_DRAG)
 
-    def test_forest_legs_do_not_pause(self):
-        # 2026-12-08 使用者要求移除林內停頓 → 小村莊／起始之地都沒有任何一段停
-        self.assertEqual(cf.SETTLE_LEGS['village'], {})
-        self.assertEqual(cf.SETTLE_LEGS['start'], {})
-        for n in range(1, len(cf.ROUTES['village']) + 1):
-            self.assertEqual(cf.route_settle('village', n), 0.0)
-        for n in range(1, len(cf.ROUTES['start']) + 1):
-            self.assertEqual(cf.route_settle('start', n), 0.0)
+    def test_only_leg3_pauses_and_shifts_to_start(self):
+        # 2026-12-08：林內停頓全移除後又補回第 3 段 0.2 秒（起始之地平移成第 4 段）
+        self.assertEqual(cf.route_settle('village', 3), 0.2)
+        self.assertEqual(cf.route_settle('start', 4), 0.2)
+        self.assertEqual([n for n in range(1, len(cf.ROUTES['village']) + 1)
+                          if cf.route_settle('village', n)], [3])
+        self.assertEqual([n for n in range(1, len(cf.ROUTES['start']) + 1)
+                          if cf.route_settle('start', n)], [4])
 
     def test_start_shares_village_tail_pauses(self):
         # 起始之地第 5 段起＝小村莊第 4 段起 → 停頓點必須一致（段號平移 1：前段多了 REST）
@@ -194,10 +193,10 @@ class PerLegSettleTest(unittest.TestCase):
                          [('N', 450.0), ('REST',), ('L', 150.0), ('L', 300.0)])
         self.assertEqual(cf.ROUTES['start'][4:], cf.VILLAGE[3:])
 
-    def test_start_after_rest_is_fast_then_slow(self):
-        # 休息完先走一段快的（拖 ENTRY_WEST_DRAG）、再走一段慢的（拖 SLOW_DRAG，與小村莊第 3 段同步）
+    def test_start_after_rest_is_fast_then_forest(self):
+        # 休息完先走一段快的（拖 ENTRY_WEST_DRAG）、再走林內一般的 180（與小村莊第 3 段同步）
         self.assertEqual(cf.route_drag('start', 3), cf.ENTRY_WEST_DRAG)
-        self.assertEqual(cf.route_drag('start', 4), cf.SLOW_DRAG)
+        self.assertEqual(cf.route_drag('start', 4), cf.FOREST_DRAG)
         self.assertEqual(cf.route_drag('start', 4), cf.route_drag('village', 3))
         self.assertGreater(cf.speed_of(cf.ENTRY_WEST_DRAG), cf.speed_of(cf.FOREST_DRAG))
         # 兩段合計仍是原本的西 450，終點不變

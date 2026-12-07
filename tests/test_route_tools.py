@@ -41,11 +41,11 @@ class RouteToolsTest(unittest.TestCase):
             self.assertEqual(fill.call_args.args[0], 'farm')
 
     def test_run_leg_without_settle_follows_route_setting(self):
-        # 沒給 --settle 時要照 SETTLE_LEGS：2026-12-08 起林內停頓全移除 → 不會睡任何一段
-        self.assertEqual(cf.route_settle('village', 3), 0.0)
+        # 沒給 --settle 時要照 SETTLE_LEGS：只有第 3 段停 0.2 秒
+        self.assertEqual(cf.route_settle('village', 3), 0.2)
         self.assertEqual(
             self._run_leg_sleeps(['village', '1', '2', '3', '--no-teleport', '--no-measure']),
-            [])
+            [0.2])
 
     def test_run_leg_honours_configured_dwell(self):
         # 把第 3 段設成要停 0.5，不給 --settle 時就只停那一次
