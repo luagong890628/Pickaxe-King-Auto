@@ -168,12 +168,14 @@ class PerLegSettleTest(unittest.TestCase):
         for n in (4, 6, 8, 9, 10, 12, 13, 16, 18):
             self.assertEqual(cf.route_drag('village', n), cf.FOREST_DRAG)
 
-    def test_leg3_pauses_after_moving(self):
-        # 2026-10-31：第 3 段中後段的樹在攻擊範圍內卻來不及砍完 → 走完停 0.5 秒補刀
-        self.assertEqual(cf.route_settle('village', 3), 0.5)
-        # 其餘慢段仍然只靠降速、不停頓
-        for n in (5, 7, 11, 14, 15, 17):
+    def test_forest_legs_do_not_pause(self):
+        # 2026-12-08 使用者要求移除林內停頓 → 小村莊／起始之地都沒有任何一段停
+        self.assertEqual(cf.SETTLE_LEGS['village'], {})
+        self.assertEqual(cf.SETTLE_LEGS['start'], {})
+        for n in range(1, len(cf.ROUTES['village']) + 1):
             self.assertEqual(cf.route_settle('village', n), 0.0)
+        for n in range(1, len(cf.ROUTES['start']) + 1):
+            self.assertEqual(cf.route_settle('start', n), 0.0)
 
     def test_start_shares_village_tail_pauses(self):
         # 起始之地第 5 段起＝小村莊第 4 段起 → 停頓點必須一致（段號平移 1：前段多了 REST）
