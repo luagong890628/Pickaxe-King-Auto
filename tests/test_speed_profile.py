@@ -160,9 +160,10 @@ class PerLegSettleTest(unittest.TestCase):
         self.assertEqual(cf.route_settle('village', 18), 0.0)
 
     def test_all_forest_legs_use_forest_drag(self):
-        # 2026-12-08：林內全程同一個拖曳（目前 230），沒有任何單段降速
+        # 2026-12-08：林內是 230，但第 15 段之後（尾段收尾）單段降成 210
         for n in range(3, len(cf.ROUTES['village']) + 1):
-            self.assertEqual(cf.route_drag('village', n), cf.FOREST_DRAG)
+            expected = 210 if n >= 15 else cf.FOREST_DRAG
+            self.assertEqual(cf.route_drag('village', n), expected)
         # 進場兩段維持原本的專用拖曳
         self.assertEqual(cf.route_drag('village', 1), cf.ENTRY_DRAG)
         self.assertEqual(cf.route_drag('village', 2), cf.ENTRY_WEST_DRAG)
