@@ -354,6 +354,18 @@ console 會印「ADB 無回應（原因），重啟 adb server 後重試」、�
   `handles=0` 全是雜訊。現在每筆紀錄都帶 `server_pid`，pid 一死就重新解析並印
   `adb server pid X 已結束 → 改追 Y`，沒有 server 時標成 `（目前沒有 server）`。
 
+## 已知（筆電休眠 → `device offline`，2026-12-08）
+
+- **現象**：`captures/fixed_20261208_003926` 跑到 60 站、4h27m 後拋
+  `ADB 指令失敗（1）：adb.exe: device offline（已重試 3 次、重啟 server 0 次仍失敗）`。
+- **根因**：筆電在 01:28:35 進去睡眠（Kernel-Power 事件 506），跟 log 最後一個成功手勢同一秒；
+  04:55:25 喚醒（507）、04:55:29 就報錯。那條 swipe 指令在睡眠期間卡在 adb 裡，醒來時無線偵錯的
+  傳輸層已經斷了。插電睡眠逾時本來就是 0（永不），所以是**闔上螢幕**觸發的，不是逾時。
+- **重試無效的原因**：`device offline` 走 `reconnect_transport()`，而它只處理 `IP:PORT` 序列；
+  這次的序列是 mDNS 名稱（`adb-R5GL15085ZJ-…_tcp`）→ 什麼都沒做，3 次重試在 4 秒內空轉完。
+- **處理**：使用者 2026-12-08 決定不改電源設定、也不加自動重連，斷線一律人工處理。
+  恢復方式：手機重新開「無線偵錯」（或插 USB），確認 `adb devices` 是 `device` 再重跑。
+
 ## 已知（`tests/test_launcher.py` 在 Freebuff 桌面版全紅，2026-11-27）
 
 - **現象**：`test_launcher` 6 項裡 4 failures + 1 error，且 subprocess 那幾項拿到的 stdout 是空的、回傳碼 1。
