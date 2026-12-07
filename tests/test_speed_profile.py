@@ -198,7 +198,8 @@ class PerLegSettleTest(unittest.TestCase):
         self.assertEqual(cf.route_drag('start', 3), cf.ENTRY_WEST_DRAG)
         self.assertEqual(cf.route_drag('start', 4), cf.FOREST_DRAG)
         self.assertEqual(cf.route_drag('start', 4), cf.route_drag('village', 3))
-        self.assertGreater(cf.speed_of(cf.ENTRY_WEST_DRAG), cf.speed_of(cf.FOREST_DRAG))
+        # 2026-12-08：林內升到拖 250 後與進場西段同值，所以只要求不慢於林內
+        self.assertGreaterEqual(cf.speed_of(cf.ENTRY_WEST_DRAG), cf.speed_of(cf.FOREST_DRAG))
         # 兩段合計仍是原本的西 450，終點不變
         self.assertEqual(cf.ROUTES['start'][2][1] + cf.ROUTES['start'][3][1], 450.0)
 
