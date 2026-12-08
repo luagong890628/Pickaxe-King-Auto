@@ -165,15 +165,18 @@ class SchedulerIntegrationTest(unittest.TestCase):
         # 所以上限＝到期＋一趟島＋最低停留，不是固定秒數（林內改快後，到期會落在島上不同位置）。
         self.assertGreaterEqual(clock.now, 190.0)
         self.assertLess(clock.now,
-                        100.0 + 90.0 + cf.ISLAND_TRIP_SECONDS + cf.ISLAND_MIN_DWELL)
+                        100.0 + 90.0 + cf.MONSTER_TRIP_SECONDS + cf.ISLAND_MIN_DWELL)
         self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 1)
         self.assertIn(transfers[-1][0], [cf.TILE[a] for a in cf.ISLANDS])
         movement = [args for kind, args, _ in events if kind == 'swipe' and args[:2] == cf.DRAG]
         # 最後一個手勢一定還是島上的路線段（不是選單滑動、不是傳送回村）。
         # 只驗它是四個合法方向之一，不驗是哪一個 —— 迴圈距離或內縮改了，最後一段會跟著變。
         drag = cf.DRAG[0], cf.DRAG[1]
+        # 島嶼路線各自用自己的拖曳長度（一般島 300、怪物島 A 200），不要寫死
+        lengths = {cf.route_act(a)[2] for area in cf.ISLANDS for a in cf.ROUTES[area]}
         legal = {(drag[0] + dx, drag[1] + dy)
-                 for dx, dy in ((300, 0), (-300, 0), (0, 300), (0, -300))}
+                 for length in lengths
+                 for dx, dy in ((length, 0), (-length, 0), (0, length), (0, -length))}
         self.assertIn(movement[-1][2:4], legal)
 
     def test_real_main_filler_and_run_area_have_one_village_transfer(self):

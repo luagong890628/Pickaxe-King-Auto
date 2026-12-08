@@ -24,12 +24,25 @@ class NextStopTest(unittest.TestCase):
         self.assertEqual(area, "farm")
         self.assertEqual(wait, 0.0)
 
-    def test_never_visited_zone_outranks_a_visited_one(self):
-        # 農場從沒去過，小村莊雖然已經超時很多，還是要先補農場
+    def test_forest_zones_always_come_before_the_farm(self):
+        # 使用者 2026-12-08：三區都去過、也都刷新了 → 照宣告順序（樹林區先在農場前面）
+        last = {"village": 0.0, "start": 0.0, "farm": 0.0}
+        self.assertEqual(cf.next_stop(5000.0, last), ("village", 0.0))
+        last["village"] = 5000.0
+        self.assertEqual(cf.next_stop(5000.0, last)[0], "start")
+        last["start"] = 5000.0
+        self.assertEqual(cf.next_stop(5000.0, last)[0], "farm")
+
+    def test_unvisited_zone_still_comes_first(self):
+        # 沒去過的先補（否則一輪的農場會被「小村莊又刷新了」卡住）
         last = {"village": 0.0, "start": 0.0}
-        area, wait = cf.next_stop(5000.0, last)
-        self.assertEqual(area, "farm")
-        self.assertEqual(wait, 0.0)
+        self.assertEqual(cf.next_stop(5000.0, last), ("farm", 0.0))
+
+    def test_priority_order_matches_declaration_order(self):
+        # 主區優先順序＝REFRESH 宣告順序；島嶼優先順序＝ISLANDS 宣告順序
+        main = [a for a in cf.REFRESH if a not in cf.ISLANDS]
+        self.assertEqual(main, ["village", "start", "farm"])
+        self.assertEqual(cf.islands_active(), ("monster_a", "ice", "shark"))
 
     def test_does_not_immediately_revisit_the_same_zone(self):
         # 走完小村莊後，下一步不能又是小村莊（＝不會把其他區餓死）

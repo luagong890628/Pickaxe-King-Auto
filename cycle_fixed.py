@@ -253,10 +253,12 @@ START_PREFIX = [
 ]
 
 # ---- 島嶼：多餘時間（主三區都在刷新）才去 ----
-# 固定順序：冰雪魔像 → 鯊魚 → 鴨子 → 松露 → 怪物島 A；下一窗口反向。
+# 宣告順序就是**優先順序**：怪物島 A → 冰雪魔像 → 鯊魚 → 鴨子 → 松露。
+# 使用者 2026-12-08：怪物島擺在兩個樹林區（及農場）後面第一順位，
+# 鯊魚島、冰雪魔像島「有空再去」，所以排在最後。
 # 不用權重抽選或重生時間門檻；同一窗口每座島只去一次，全部走過就回主區等樹。
 # 路線還空著的島排程器會自動跳過（不會傳送過去發呆）。
-ISLANDS = ("ice", "shark", "duck", "truffle", "monster_a")
+ISLANDS = ("monster_a", "ice", "shark", "duck", "truffle")
 # 暫停中的島：路線、座標、刷新設定全部保留，但是排程器不會傳送過去。
 # 使用者 2026-12-03：四島只留冰雪魔像、鯊魚。要恢復某一座就把它從這裡拿掉。
 ISLANDS_PAUSED = ("duck", "truffle")
@@ -271,6 +273,9 @@ VILLAGE_FIRST_CUT_INTERVAL = 105.0
 # 只用在 --dry-run 的說明與人工估算；程式判斷一律用「這一輪去過了沒」，
 # 不把秒數寫進決策（重生時間只是大約值，寫死反而會擋掉還能採的島）。
 ISLAND_TRIP_SECONDS = 18.0
+# 怪物島 A 一趟約 61 秒（36 個手勢，2026-11-14 實跑 60.9s），比一般島長很多；
+# 同樣只用在 --dry-run 說明、估算與測試上界，排程判斷不看秒數。
+MONSTER_TRIP_SECONDS = 61.0
 
 ISLAND_LABEL = {"ice": "冰雪魔像島", "shark": "鯊魚島",
                 "duck": "鴨子島", "truffle": "松露島", "monster_a": "怪物島A"}
@@ -320,6 +325,8 @@ ROUTES = {
 LABEL = {"village": "小村莊", "start": "起始之地", "farm": "自由農場A", **ISLAND_LABEL}
 
 # ---- 排程：各地區的資源刷新時間（秒）----
+# 主區的**宣告順序＝優先順序**（小村莊 → 起始之地 → 自由農場）：只要都刷新了就照這個順序走，
+# 不按超時比例競爭；農場永遠排在兩個樹林區後面（使用者 2026-12-08）。
 # 為什麼要這個：以前是「小村莊→起始之地→農場」固定一輪，不管有沒有刷新。
 # 一輪 98 秒、農場卻要 240 秒才刷新 → **每 2.4 趟就有 1.4 趟是白跑**（走過去、什麼都沒有）。
 # 改成「只去已經刷新的地區」，空下來的時間拿去打其他場，而不是空跑一趟沒有東西的路線。
@@ -341,29 +348,15 @@ def _ready_at(area, last):
     return last.get(area, float("-inf")) + REFRESH[area]
 
 
-def _overdue(area, now, last):
-    """超過自己刷新週期的比例。沒去過 → inf；刷新 0（隨時可去）→ inf。"""
-    r = REFRESH[area]
-    if r <= 0:
-        return float("inf")
-    return (now - last.get(area, float("-inf"))) / r
-
-
 def islands_active():
     """排程器真正會去的島：有路線（ROUTES）而且沒被暫停（ISLANDS_PAUSED）。"""
     return tuple(a for a in ISLANDS if ROUTES.get(a) and a not in ISLANDS_PAUSED)
 
 
-def choose_island(excluded=None, reverse=False):
-    """依窗口方向挑下一座未走過、且沒有暫停的島，排除集合內的島。"""
+def choose_island(excluded=None):
+    """挑這一輪還沒去過、優先序最前面的島（`ISLANDS` 宣告順序＝優先序）。"""
     excluded = set() if excluded is None else set(excluded)
-    order = islands_active()[::-1] if reverse else islands_active()
-    start = 0
-    for i, area in enumerate(order):
-        if area in excluded:
-            start = i + 1
-    for i in range(len(order)):
-        area = order[(start + i) % len(order)]
+    for area in islands_active():
         if area not in excluded:
             return area
     return None
@@ -431,25 +424,29 @@ def next_stop(now, last, village_first_cut=None):
 
     兩層：
     1. **主區**（小村莊／起始之地／農場）先顧，只挑已經刷新的，
-       並優先挑**超過自己週期比例最多**的那個（用比例而非絕對秒數，
-       否則一趟走得比刷新還久的地區會永遠最超時、把其他區餓死）。
-    2. 主區全都在刷新 → 這是**空檔**，由主迴圈交給島嶼補空檔。
+       並照 `REFRESH` 的宣告順序挑第一個：**兩個樹林區永遠在農場前面**
+       （使用者 2026-12-08：農場排在樹林之後）。
+    2. 主區全都在刷新 → 這是**空檔**，由主迴圈交給島嶼補空檔
+       （優先序：怪物島 A → 冰雪魔像 → 鯊魚；後兩座有空才去）。
     3. 連島都不能去 → 回傳最快好的主區 + 要等多久。
 
     last[area] = 上一次「開始採集」的時刻；沒去過視為 -inf（永遠最優先）。
     """
     main = [a for a in REFRESH if a not in ISLANDS]
     ready = [a for a in main if _ready_at(a, last) <= now]
+    # 沒去過的主區先補（＝一輪的固定開場 village → start → farm），
+    # 再過來才輪到「都早去過、現在剛好又刷新」的，照宣告順序挑。
+    unvisited = [a for a in ready if a not in last]
+    if unvisited:
+        return unvisited[0], 0.0
     if village_first_cut is not None:
         village_ready = village_first_cut + VILLAGE_FIRST_CUT_INTERVAL
         if now < village_ready:
             ready = [a for a in ready if a != "village"]
-    unvisited_other = [a for a in main if a != "village" and a not in last]
-    if "village" in ready and village_first_cut is not None and not unvisited_other:
-        return "village", 0.0
+
     if ready:
-        # 同分時取宣告順序前面那個 → 第一趟固定是 village → start → farm
-        return max(ready, key=lambda a: (_overdue(a, now, last), -main.index(a))), 0.0
+        # ready 已照宣告順序排好 → 第一趟固定是 village → start → farm
+        return ready[0], 0.0
     ready_at = {a: _ready_at(a, last) for a in main}
     if village_first_cut is not None:
         ready_at["village"] = max(ready_at["village"],
@@ -667,12 +664,12 @@ def run_area(area, rec, no_pearl=False):
     return first_cut, img
 
 
-def run_island_filler(rec, deadline, visited=None, reverse=False):
+def run_island_filler(rec, deadline, visited=None):
     """Fill until deadline, yielding only after a complete loop and >=12s dwell.
 
     ``visited`` 由呼叫端持有、跨多次呼叫累積：**同一個補空檔窗口內每座島只去一次**。
-    實測一趟島 13～16 秒，繞完四座約 60 秒；而島上樹木重生要一分鐘以上，
-    所以第五趟起就是走同一塊空地、收益接近 0。逛完四座就回主區等樹。
+    實測一趟島 13～16 秒（怪物島 A 約 61 秒），繞完三座約 90 秒；而島上樹木重生要一分鐘以上，
+    所以第五趟起就是走同一塊空地、收益接近 0。逛完可去的島就回主區等樹。
     這裡刻意不寫任何重生秒數（那只是大約值），只用「這一輪去過了沒」當依據。
 
     Cooldown/minimum-dwell overruns keep the current loop moving. The caller's
@@ -680,7 +677,7 @@ def run_island_filler(rec, deadline, visited=None, reverse=False):
     stop here without an unnecessary return trip.
     """
     visited = set() if visited is None else visited
-    area = choose_island(visited, reverse=reverse) if reverse else choose_island(visited)
+    area = choose_island(visited)
     if area is None:
         return False
     while True:
@@ -721,9 +718,9 @@ def run_island_filler(rec, deadline, visited=None, reverse=False):
                 rec({"note": f"{LABEL[area]}島已到中心，回主流程",
                      "island": area, "gesture": gesture, "decision": "return"})
                 return True
-            next_area = choose_island(visited, reverse=reverse)
+            next_area = choose_island(visited)
             if next_area is None:
-                rec({"note": f"{LABEL[area]}島已到中心，四座都逛過 → 回主區",
+                rec({"note": f"{LABEL[area]}島已到中心，可去的島都逛過 → 回主區",
                      "island": area, "gesture": gesture, "decision": "return",
                      "visited": len(visited)})
                 return True
@@ -805,13 +802,13 @@ def main():
                   + ("（隨時可去）" if r <= 0 else "") + mark)
         print(f"  {'珍珠':8s} 冷卻 {PEARL_COOLDOWN:5.0f}s（附掛在小村莊，不會單獨跑一趟）")
         print(f"  島嶼順序：{' → '.join(ISLAND_LABEL[a] for a in islands_active())}"
-              f"（固定順序；不抽選、不設重生門檻、同一個窗口內不回頭）")
+              f"（宣告順序＝優先序；不抽選、不設重生門檻、同一個窗口內不回頭）")
         if ISLANDS_PAUSED:
             print(f"  暫停中：{'、'.join(ISLAND_LABEL[a] for a in ISLANDS_PAUSED)}"
                   f"（路線保留，排程器不會傳送過去）")
         print(f"  補空檔規則：一個窗口內每座島只去一次 → 最多 {len(islands_active())} 趟"
-              f"（一趟約 {ISLAND_TRIP_SECONDS:g}s，{len(islands_active())} 趟約 "
-              f"{len(islands_active()) * ISLAND_TRIP_SECONDS:g}s；逛完就回主區等樹）")
+              f"（一般島約 {ISLAND_TRIP_SECONDS:g}s、怪物島A約 {MONSTER_TRIP_SECONDS:g}s；"
+              f"逛完就回主區等樹）")
         print(f"　固定座標：愛心{HEART} 休息{REST_TAP}")
         return
 
@@ -877,7 +874,6 @@ def main():
     steps = 0
     last_first_cut = None
     filler_visited = set()   # 這一輪補空檔已經逛過的島（小村莊重新採集就清空）
-    island_reverse = False   # 每個補空檔窗口反轉一次：正向／反向蛇形輪替
 
     try:
         while time.time() < deadline and (step_limit is None or steps < step_limit):
@@ -888,11 +884,10 @@ def main():
                     filler_deadline = min(last_first_cut + VILLAGE_FIRST_CUT_INTERVAL,
                                           deadline)
                     if now < filler_deadline:
-                        did_work = run_island_filler(rec, filler_deadline, filler_visited,
-                                                     reverse=island_reverse)
+                        did_work = run_island_filler(rec, filler_deadline, filler_visited)
                         if did_work:
                             continue
-                        # 沒有可去的島（四座都逛過）→ 直接等主區刷新，不要空轉。
+                        # 沒有可去的島（都逛過）→ 直接等主區刷新，不要空轉。
                         # 重新算一次 wait：剛剛補空檔可能已經跑到別的主區該上場了。
                         _, wait_now = next_stop(time.time(), last_visit, last_first_cut)
                         end = min(time.time() + wait_now, filler_deadline, deadline)
@@ -915,8 +910,6 @@ def main():
 
             first_cut, _ = run_area(area, rec, args.no_pearl)
             if first_cut is not None:
-                if last_first_cut is not None:
-                    island_reverse = not island_reverse
                 last_first_cut = first_cut
                 filler_visited.clear()      # 小村莊重新採集 → 新的補空檔窗口
 

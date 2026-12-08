@@ -6,28 +6,27 @@ import cycle_fixed as cf
 
 
 class IslandFillerContractTest(unittest.TestCase):
-    def test_fixed_order_round_robin(self):
-        """固定順序：冰雪 → 鯊魚 → 怪物島A（鴨子、松露暫停）→ 繞回第一座。"""
-        self.assertEqual(cf.islands_active(), ("ice", "shark", "monster_a"))
-        self.assertEqual(cf.choose_island(), "ice")
-        self.assertEqual(cf.choose_island({"ice"}), "shark")
-        self.assertEqual(cf.choose_island({"shark"}), "monster_a")
-        self.assertEqual(cf.choose_island({"monster_a"}), "ice")     # 繞回第一座
+    def test_priority_order_monster_first(self):
+        """使用者 2026-12-08：怪物島A 第一順位；鯊魚島、冰雪魔像島有空才去（鴨子、松露暫停）。"""
+        self.assertEqual(cf.islands_active(), ("monster_a", "ice", "shark"))
+        self.assertEqual(cf.choose_island(), "monster_a")
+        self.assertEqual(cf.choose_island({"monster_a"}), "ice")
+        self.assertEqual(cf.choose_island({"monster_a", "ice"}), "shark")
+        self.assertEqual(cf.choose_island({"ice"}), "monster_a")   # 怪物島優先序不受排除影齷
 
-    def test_reverse_window_order(self):
-        self.assertEqual(cf.choose_island(reverse=True), "monster_a")
-        self.assertEqual(cf.choose_island({"monster_a"}, reverse=True), "shark")
-        self.assertEqual(cf.choose_island({"shark"}, reverse=True), "ice")
-        self.assertEqual(cf.choose_island({"monster_a", "shark"}, reverse=True), "ice")
+    def test_priority_does_not_alternate_between_windows(self):
+        """優先序每個窗口都一樣：不會因為上一個窗口的順序而把怪物島擠到最後。"""
+        for _ in range(3):
+            self.assertEqual(cf.choose_island(), "monster_a")
 
     def test_selection_ignores_respawn_time(self):
         """不把重生時間寫成門檻：就算剛剛才去過，下一座照樣是固定順序的下一座。"""
-        self.assertEqual(cf.REFRESH["ice"], 0.0)
-        self.assertEqual(cf.choose_island({"ice"}), "shark")
-        self.assertEqual(cf.choose_island({"ice", "shark"}), "monster_a")
+        self.assertEqual(cf.REFRESH["monster_a"], 0.0)
+        self.assertEqual(cf.choose_island({"monster_a"}), "ice")
+        self.assertEqual(cf.choose_island({"monster_a", "ice"}), "shark")
 
     def test_paused_islands_are_never_chosen_but_keep_their_routes(self):
-        """使用者 2026-12-03：四島只留冰雪魔像、鯊魚；鴨子、松露路線留著但不排程。"""
+        """鴨子、松露路線留著但不排程；其餘三座照優先序（怪物島A → 冰雪 → 鯊魚）。"""
         self.assertEqual(cf.ISLANDS_PAUSED, ("duck", "truffle"))
         visited, chosen = set(), []
         while True:
@@ -36,7 +35,7 @@ class IslandFillerContractTest(unittest.TestCase):
                 break
             chosen.append(area)
             visited.add(area)
-        self.assertEqual(chosen, ["ice", "shark", "monster_a"])
+        self.assertEqual(chosen, ["monster_a", "ice", "shark"])
         self.assertNotIn("duck", chosen)
         self.assertNotIn("truffle", chosen)
         self.assertTrue(cf.ROUTES["duck"] and cf.ROUTES["truffle"])
@@ -94,7 +93,9 @@ class IslandFillerContractTest(unittest.TestCase):
             self.assertEqual(cf.island_dwell_elapsed(100.0), 12.5)
 
     def test_switch_island_excludes_only_island_just_left(self):
-        self.assertEqual(cf.choose_island({"ice"}), "shark")
+        # 排除的只有剛離開的那座，其他島照優先序挑（不是「下一座」）
+        self.assertEqual(cf.choose_island({"ice"}), "monster_a")
+        self.assertEqual(cf.choose_island({"monster_a"}), "ice")
 
     def test_farm_fill_route_is_not_shortened_by_deadline(self):
         # 採收路線固定：4、5 排之間 → 2、3 排之間 → 1、2 排之間

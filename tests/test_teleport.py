@@ -37,7 +37,7 @@ class TeleportTest(unittest.TestCase):
 
     def test_monster_a_is_enabled_as_filler_with_independent_route(self):
         self.assertEqual(cf.TILE['monster_a'], (350, 793))
-        self.assertEqual(cf.ISLANDS, ('ice', 'shark', 'duck', 'truffle', 'monster_a'))
+        self.assertEqual(cf.ISLANDS, ('monster_a', 'ice', 'shark', 'duck', 'truffle'))
         self.assertEqual(cf.ROUTES['monster_a'][0], ('N', 550.0, 200))
         self.assertEqual([(d, px) for d, px, _ in cf.ROUTES['monster_a'][1:]],
                          [(d, px) for d, px, _ in cf.ROUTES['ice'][1:]])
