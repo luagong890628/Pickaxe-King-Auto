@@ -51,7 +51,7 @@ class NextStopTest(unittest.TestCase):
         self.assertNotEqual(area, "village")
 
     def test_waits_for_the_soonest_zone_when_all_are_refreshing(self):
-        # 三區都剛採完：小村莊/起始之地 100 秒後好、農場 240 秒後好
+        # 三區都剛採完：小村莊/起始之地 100 秒後好、農場 115 秒後好
         area, wait = cf.next_stop(10.0, {"village": 0.0, "start": 0.0, "farm": 0.0})
         self.assertIn(area, ("village", "start"))
         self.assertAlmostEqual(wait, cf.REFRESH[area] - 10.0)
@@ -70,7 +70,7 @@ class NextStopTest(unittest.TestCase):
         self.assertEqual(set(cf.REFRESH), set(cf.ROUTES))
 
     def test_refresh_values_match_the_game(self):
-        self.assertEqual(cf.REFRESH["farm"], 240.0)     # 作物刷新 4 分鐘
+        self.assertEqual(cf.REFRESH["farm"], 115.0)     # 作物刷新 1 分 55 秒（2026-12-10）
         self.assertEqual(cf.REFRESH["village"], 100.0)  # 樹重生約 100 秒
         self.assertEqual(cf.REFRESH["start"], 100.0)
         # 珍珠不在 REFRESH：它附掛在小村莊，用 PEARL_COOLDOWN 另外控

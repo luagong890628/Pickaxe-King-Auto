@@ -19,11 +19,30 @@ class IslandFillerContractTest(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(cf.choose_island(), "monster_a")
 
-    def test_selection_ignores_respawn_time(self):
-        """不把重生時間寫成門檻：就算剛剛才去過，下一座照樣是固定順序的下一座。"""
-        self.assertEqual(cf.REFRESH["monster_a"], 0.0)
-        self.assertEqual(cf.choose_island({"monster_a"}), "ice")
-        self.assertEqual(cf.choose_island({"monster_a", "ice"}), "shark")
+    def test_island_cooldowns_match_the_game(self):
+        """使用者 2026-12-10 提供的島嶼冷卻：怪物島A 2分20秒，冰雪、鯊魚 1分11秒。"""
+        self.assertEqual(cf.REFRESH["monster_a"], 140.0)
+        self.assertEqual(cf.REFRESH["ice"], 71.0)
+        self.assertEqual(cf.REFRESH["shark"], 71.0)
+
+    def test_cooling_island_is_skipped(self):
+        """冷卻中的島不排：剛去過怪物島A 就換冰雪，三座都在冷卻就回主區。"""
+        now = 200.0
+        last = {"monster_a": 100.0}                 # 冷卻到 240 才結束
+        self.assertEqual(cf.choose_island(last=last, now=now), "ice")
+        last.update({"ice": 190.0, "shark": 190.0})  # 兩座也在冷卻（到 261）
+        self.assertIsNone(cf.choose_island(last=last, now=now))
+        self.assertEqual(cf.choose_island(last=last, now=240.0), "monster_a")
+
+    def test_island_that_finished_cooling_earliest_goes_first(self):
+        """三座都冷卻結束 → 誰結束得最久先去，不看宣告順序。"""
+        last = {"monster_a": 100.0, "ice": 200.0, "shark": 150.0}
+        now = 400.0          # 冷卻結束時刻：怪物島A 240、鯊魚 221、冰雪 271
+        self.assertEqual(cf.choose_island(last=last, now=now), "shark")
+        last["shark"] = now
+        self.assertEqual(cf.choose_island(last=last, now=now), "monster_a")
+        last["monster_a"] = now
+        self.assertEqual(cf.choose_island(last=last, now=now), "ice")
 
     def test_paused_islands_are_never_chosen_but_keep_their_routes(self):
         """鴨子、松露路線留著但不排程；其餘三座照優先序（怪物島A → 冰雪 → 鯊魚）。"""
@@ -185,6 +204,7 @@ class IslandFillerContractTest(unittest.TestCase):
         now = [100.0]
         transfers = []
         visited = set()
+        last = {}
 
         def move(img, d, px, rec, label, **kw):
             now[0] += 3.0
@@ -195,11 +215,12 @@ class IslandFillerContractTest(unittest.TestCase):
               patch.object(cf, '_teleport_cooldown_ready', return_value=True),
               patch.object(cf.time, 'time', side_effect=lambda: now[0]),
               patch.object(cf.time, 'perf_counter', side_effect=lambda: now[0])):
-            worked = cf.run_island_filler(lambda _: None, 1000.0, visited)
-            again = cf.run_island_filler(lambda _: None, 1000.0, visited)
+            worked = cf.run_island_filler(lambda _: None, 1000.0, visited, last)
+            again = cf.run_island_filler(lambda _: None, 1000.0, visited, last)
 
         self.assertTrue(worked)
-        self.assertEqual(transfers, list(cf.islands_active()))     # 固定順序、每座各一次
+        self.assertEqual(transfers, list(cf.islands_active()))     # 每座各一次
+        self.assertEqual(set(last), set(cf.islands_active()))      # 進島記下冷卻起點
         self.assertEqual(visited, set(cf.islands_active()))
         self.assertFalse(again)                            # 同一個窗口再問就沒島可去
         self.assertEqual(transfers, list(cf.islands_active()))      # 不會再傳送

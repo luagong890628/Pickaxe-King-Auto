@@ -43,7 +43,7 @@ class TeleportTest(unittest.TestCase):
                          [(d, px) for d, px, _ in cf.ROUTES['ice'][1:]])
         self.assertTrue(all(act[2] == 200 for act in cf.ROUTES['monster_a']))
         self.assertIsNot(cf.ROUTES['monster_a'], cf.ROUTES['ice'])
-        self.assertEqual(cf.REFRESH['monster_a'], 0.0)
+        self.assertEqual(cf.REFRESH['monster_a'], 140.0)   # 冷卻 2 分 20 秒（2026-12-10）
         actions = [a for a in cf.island_actions('monster_a', max_loops=None)
                    if a[0] != cf.ISLAND_RING_MARK]
         self.assertEqual(actions[0], ('N', 550.0, 200))

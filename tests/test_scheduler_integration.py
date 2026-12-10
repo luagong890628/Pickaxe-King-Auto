@@ -64,7 +64,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
             return (clock.now if area == 'village' else None), None
 
         def filler(clock):
-            def fill(rec, deadline, visited=None, reverse=False):
+            def fill(rec, deadline, visited=None, last=None):
                 clock.sleep(20.0)
                 return False
             return fill
@@ -76,13 +76,13 @@ class SchedulerIntegrationTest(unittest.TestCase):
         self.assertEqual([a for a, _ in stations[:3]], ['village', 'start', 'farm'])
         self.assertGreaterEqual(clock.sleeps.count(20.0), 1)
 
-    def test_farm_is_not_repeated_before_240_but_runs_when_available(self):
+    def test_farm_is_not_repeated_before_its_refresh_but_runs_when_available(self):
         def run_area(area, rec, no_pearl, clock):
             clock.now += 10.0
             return (clock.now if area == 'village' else None), None
 
         def filler(clock):
-            def fill(rec, deadline, visited=None, reverse=False):
+            def fill(rec, deadline, visited=None, last=None):
                 clock.sleep(min(30.0, max(0.1, deadline - clock.now)))
                 return False
             return fill
@@ -90,7 +90,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
         _, stations, _ = self.run_main(6.0, run_area, filler)
         farms = [t for a, t in stations if a == 'farm']
         self.assertGreaterEqual(len(farms), 2)
-        self.assertGreaterEqual(farms[1] - farms[0], 240.0)
+        self.assertGreaterEqual(farms[1] - farms[0], cf.REFRESH['farm'])
 
     def test_no_filler_available_sleeps_instead_of_spinning(self):
         def run_area(area, rec, no_pearl, clock):
@@ -98,7 +98,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
             return (clock.now if area == 'village' else None), None
 
         def filler(clock):
-            def fill(rec, deadline, visited=None, reverse=False):
+            def fill(rec, deadline, visited=None, last=None):
                 return False
             return fill
 
@@ -116,7 +116,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
         seen = []
 
         def filler(clock):
-            def fill(rec, deadline, visited=None, reverse=False):
+            def fill(rec, deadline, visited=None, last=None):
                 seen.append(set(visited))          # 記下「進來時」的狀態
                 visited.add('ice')                 # 假裝剛逛完冰雪島
                 clock.sleep(min(20.0, max(0.1, deadline - clock.now)))

@@ -45,10 +45,12 @@ def main():
 
     print(f"模擬 {MINUTES:g} 分鐘（一趟耗時："
           + "、".join(f"{cf.LABEL[a]} {dur[a]:.0f}s" for a in dur) + f"、珍珠 {pearl:.0f}s）")
+    print("  ※ 只模擬主區與珍珠；島嶼補空檔由 last_visit 冷卻決定，這裡不模擬")
     for a in cf.REFRESH:
         c = counts[a]
-        limit = int(end // cf.REFRESH[a])
-        print(f"  {cf.LABEL[a]:8s} 去 {c:2d} 次（刷新上限 {limit:2d} 次）"
+        # 刷新 0＝不設門檻（暫停中的島）；不能拿來當除數。
+        limit = f"刷新上限 {int(end // cf.REFRESH[a]):2d} 次" if cf.REFRESH[a] > 0 else "不設門檻"
+        print(f"  {cf.LABEL[a]:8s} 去 {c:2d} 次（{limit}）"
               f"＝ {c * dur[a]:5.0f}s")
     print(f"  {'珍珠':8s} 拿 {pearls:2d} 次 ＝ {pearls * pearl:5.0f}s")
     work = sum(counts[a] * dur[a] for a in dur) + pearls * pearl
