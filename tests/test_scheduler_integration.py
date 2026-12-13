@@ -73,7 +73,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
         villages = [t for a, t in stations if a == 'village']
         self.assertGreaterEqual(len(villages), 2)
         self.assertGreaterEqual(villages[1] - (villages[0] + 5.0), 105.0)
-        self.assertEqual([a for a, _ in stations[:3]], ['village', 'start', 'farm'])
+        self.assertEqual([a for a, _ in stations[:3]], ['farm', 'village', 'start'])
         self.assertGreaterEqual(clock.sleeps.count(20.0), 1)
 
     def test_farm_is_not_repeated_before_its_refresh_but_runs_when_available(self):
@@ -117,16 +117,23 @@ class SchedulerIntegrationTest(unittest.TestCase):
 
         def filler(clock):
             def fill(rec, deadline, visited=None, last=None):
-                seen.append(set(visited))          # 記下「進來時」的狀態
-                visited.add('ice')                 # 假裝剛逛完冰雪島
+                seen.append((clock.now, set(visited)))   # 記下「進來時」的狀態
+                visited.add('ice')                       # 假裝剛逛完冰雪島
                 clock.sleep(min(20.0, max(0.1, deadline - clock.now)))
-                return False
+                return True                              # 真的有去島上 → 同一個窗口會再呼叫
             return fill
 
-        self.run_main(4.0, run_area, filler)
-        self.assertEqual(seen[0], set())           # 第一個窗口從空的開始
-        self.assertIn({'ice'}, seen)               # 同一個窗口內會累積
-        self.assertEqual(seen[-1], set())          # 小村莊重採後又回到空的
+        _, stations, _ = self.run_main(4.0, run_area, filler)
+        visited_each = [s for _, s in seen]
+        self.assertEqual(visited_each[0], set())         # 第一個窗口從空的開始
+        self.assertIn({'ice'}, visited_each)             # 同一個窗口內會累積
+        # 小村莊重採＝新窗口：每個窗口第一次進 filler 時，visited 又回到空的
+        villages = [t for a, t in stations if a == 'village']
+        self.assertTrue(villages)
+        for t in villages:
+            after = [s for at, s in seen if at > t]
+            self.assertTrue(after)
+            self.assertEqual(after[0], set())
 
     def real_main_events(self, minutes):
         clock = FakeClock()

@@ -340,8 +340,9 @@ ROUTES = {
 LABEL = {"village": "小村莊", "start": "起始之地", "farm": "自由農場A", **ISLAND_LABEL}
 
 # ---- 排程：各地區的資源刷新時間（秒）----
-# 主區的**宣告順序＝優先順序**（小村莊 → 起始之地 → 自由農場）：只要都刷新了就照這個順序走，
-# 不按超時比例競爭；農場永遠排在兩個樹林區後面（使用者 2026-12-08）。
+# 主區的優先順序寫在下面的 `MAIN_PRIORITY`（不靠這張表的宣告順序）：
+#   自由農場A 最重要，只要重生了就先去（使用者 2026-12-13），
+#   但一個區塊一定整條路線走完才換下一個，不會走到一半就傳送。
 # 為什麼要這個：以前是「小村莊→起始之地→農場」固定一輪，不管有沒有刷新。
 # 以前一輪 98 秒、不管有沒有刷新都走 → **常常白跑一趟**（走過去、什麼都沒有）。
 # 改成「只去已經刷新的地區」，空下來的時間拿去打其他場，而不是空跑一趟沒有東西的路線。
@@ -358,7 +359,12 @@ REFRESH = {
     "duck": 0.0,
     "truffle": 0.0,
 }
-# 加新場地時：ROUTES 加路線、LABEL 加名稱、這裡加刷新秒數，排程器就會自動排進去。
+# 加新場地時：ROUTES 加路線、LABEL 加名稱、這裡加刷新秒數、MAIN_PRIORITY 加位置，
+# 排程器就會自動排進去（漏填 MAIN_PRIORITY 會在 import 時 ValueError）。
+MAIN_PRIORITY = ("farm", "village", "start")
+MAIN_AREAS = tuple(a for a in REFRESH if a not in ISLANDS)
+# 少列或漏列主區 → ValueError，不會默默不排某一區（不想排就加到 ISLANDS_PAUSED 那種地方）。
+MAIN_ORDER = tuple(sorted(MAIN_AREAS, key=MAIN_PRIORITY.index))
 
 
 def _ready_at(area, last):
@@ -449,19 +455,19 @@ def next_stop(now, last, village_first_cut=None):
     """排程器：回傳 (地區, 還要等幾秒)。等 0 表示現在就可以去。
 
     兩層：
-    1. **主區**（小村莊／起始之地／農場）先顧，只挑已經刷新的，
-       並照 `REFRESH` 的宣告順序挑第一個：**兩個樹林區永遠在農場前面**
-       （使用者 2026-12-08：農場排在樹林之後）。
+    1. **主區**（農場／小村莊／起始之地）先顧，只挑已經刷新的，
+       並照 `MAIN_ORDER` 的順序挑第一個：**自由農場A 最重要，刷新就先去**
+       （使用者 2026-12-13；當天稍早是樹林區優先，已改成農場優先）。
     2. 主區全都在刷新 → 這是**空檔**，由主迴圈交給島嶼補空檔
        （只挑冷卻結束的島，見 `choose_island`）。
     3. 連島都不能去 → 回傳最快好的主區 + 要等多久。
 
     last[area] = 上一次「開始採集」的時刻；沒去過視為 -inf（永遠最優先）。
     """
-    main = [a for a in REFRESH if a not in ISLANDS]
+    main = list(MAIN_ORDER)
     ready = [a for a in main if _ready_at(a, last) <= now]
-    # 沒去過的主區先補（＝一輪的固定開場 village → start → farm），
-    # 再過來才輪到「都早去過、現在剛好又刷新」的，照宣告順序挑。
+    # 沒去過的主區先補（＝一輪的固定開場 farm → village → start），
+    # 再過來才輪到「都早去過、現在剛好又刷新」的，照 MAIN_ORDER 挑。
     unvisited = [a for a in ready if a not in last]
     if unvisited:
         return unvisited[0], 0.0
@@ -471,7 +477,7 @@ def next_stop(now, last, village_first_cut=None):
             ready = [a for a in ready if a != "village"]
 
     if ready:
-        # ready 已照宣告順序排好 → 第一趟固定是 village → start → farm
+        # ready 已照 MAIN_ORDER 排好 → 第一趟固定是 farm → village → start
         return ready[0], 0.0
     ready_at = {a: _ready_at(a, last) for a in main}
     if village_first_cut is not None:
@@ -824,6 +830,8 @@ def main():
             print("※ --pearl-only：只傳送到小村莊走珍珠，忽略冷卻，不走任何採集路段")
             return
         print("\n排程（只去已刷新的地區；主區全在刷新 → 用空檔打島嶼）：")
+        print(f"  主區優先序：{' → '.join(LABEL[a] for a in MAIN_ORDER)}")
+        print("  每個區塊整條路線走完才換下一個（不會走到一半就傳送）")
         for a in REFRESH:
             r = REFRESH[a]
             mark = ""

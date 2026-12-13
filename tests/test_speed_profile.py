@@ -34,11 +34,12 @@ class SpeedProfileTest(unittest.TestCase):
                     cf.main()
             finally:
                 os.chdir(cwd)
-        expected = [(cf.route_act(act)[:2], cf.route_drag(a, i), cf.route_settle(a, i))
-                    for a in ('village', 'start', 'farm')
-                    for i, act in enumerate(cf.ROUTES[a], 1) if act[0] != 'REST']
-        # 農場走完進場後，再照 FILL_ROUTE 掃三條橫線（同一組速度、不停頓）
-        expected += [((d, px), cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']]
+        expected = []
+        for a in cf.MAIN_ORDER:
+            expected += [(cf.route_act(act)[:2], cf.route_drag(a, i), cf.route_settle(a, i))
+                         for i, act in enumerate(cf.ROUTES[a], 1) if act[0] != 'REST']
+            # 農場走完進場後，再照 FILL_ROUTE 掃三條橫線（同一組速度、不停頓）
+            expected += [((d, px), cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE.get(a, ())]
         self.assertEqual(len(calls), len(expected))
         for (d, px, kw), (want, drag, settle) in zip(calls, expected):
             self.assertEqual((d, px), want)
