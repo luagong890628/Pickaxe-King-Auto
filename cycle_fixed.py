@@ -88,10 +88,9 @@ FARM_DRAG = 180        # 自由農場A 採收拖曳（2026-12-03 由 150 改 180
 # 演進：300（552px/秒）→ 250（466）→ **150（278）**，跟其他區的林內速度一致。
 # 農場是 700px 的長腿來回、佔全部距離約一半，所以這裡的速度對一輪長度影響最大。
 # 進場段（用 ENTRY_DRAG / ENTRY_WEST_DRAG 的段）。'L' 方向的進場段用 ENTRY_WEST_DRAG。
-# 起始之地是 (1, 3)：第 1 段北 425 在休息前，第 3 段西 150 在休息後
-# （＝小村莊「先快後慢」那個快的部分）。
+# 兩區目前都只有第 1 段（往北進林）是進場；起始之地第 2 段是休息，不走。
 ENTRY_LEGS = {"village": (1,), "start": (1,), "farm": (1,)}
-# 小村莊只有第 1 段是進場；第 2 段（往東 400）已經在林內，要用 FOREST_DRAG 邊走邊砍。
+# 第 2 段起已經是林內的橫排，用 VILLAGE_DRAG 邊走邊砍（見 route_drag 的 ROW_START）。
 # 為什麼不是 400（488px/秒）：2026-10-22 交替實測同一 400px 腿，
 #   拖 400 → 395/387/387/392（平均 390、離散 3.9）
 #   拖 250 → 392/397/392/395/395（平均 394、離散 2.0）
@@ -226,21 +225,37 @@ MIN_HOLD_MS = 110
 # 數字由舊的鋸齒走法換算（不重新量邊界）：舊路線的水平段落在 y ≈ 950～1400、
 # x = -500～+400，所以樹林範圍取寬 900；使用者定案走三排、換排距離平均分散（175 / 175）。
 # 2026-12-13 使用者：往東多 50（400 → 450），排長從 900 加到 950，西端才會停在同一條邊。
-# 進場北 875 到第 1 排高度，先往東 400 到東端，再每排走一次、換排往北。
-VILLAGE = [
-    ("N", 875.0),     # 1 往北進林（進場，拖 ENTRY_DRAG；2026-12-13 1000 → 900 → 850 → 875）
-    ("R", 450.0),     # 2 往東到第 1 排東端（2026-12-13 使用者：400 → 450，往東多一些）
-    ("L", 950.0),     # 3 第 1 排（最低那一排）往西（東端多 50，排長相應加 50 才不會少掃西邊）
-    ("N", 175.0),     # 4 換排（2026-12-13 使用者：275 → 150 → 175）
-    ("R", 950.0),     # 5 第 2 排往東
-    ("N", 175.0),     # 6 換排
-    ("L", 950.0),     # 7 第 3 排往西
+# 進場北 875 到第 1 排高度，先往東 450 到東端，再每排走一次、換排往北。
+# 橫排的三個數字分成常數：東端 450 ＋ 排長 950 ＝ 1400（西端的位置），
+# 改一個就要改另一個，西邊才不會少掃或走過頭（tests 有一條把這個關係鎖住）。
+VILLAGE_EAST_PX = 450.0      # 傳送後往東到第 1 排東端（2026-12-13 使用者：400 → 450）
+VILLAGE_ROW_PX = 950.0       # 每排走多遠（東端多 50，排長也加 50）
+VILLAGE_ROW_STEP = 175.0     # 換排距離（2026-12-13 使用者：275 → 150 → 175）
+VILLAGE_ROWS = [
+    ("R", VILLAGE_EAST_PX),  # 1 往東到第 1 排東端
+    ("L", VILLAGE_ROW_PX),   # 2 第 1 排（最低那一排）往西
+    ("N", VILLAGE_ROW_STEP), # 3 換排
+    ("R", VILLAGE_ROW_PX),   # 4 第 2 排往東
+    ("N", VILLAGE_ROW_STEP), # 5 換排
+    ("L", VILLAGE_ROW_PX),   # 6 第 3 排往西
 ]
+VILLAGE = [("N", 875.0)] + VILLAGE_ROWS   # 875 往北進林（進場，拖 ENTRY_DRAG）
+
 
 # 起始之地休息後接同一組橫排，但第 1 排往第 2 排的換排要多走一點，避開小帳篷
 # （2026-12-13 使用者現場：只有第一次換排北改成 200，其他每一段都跟小村莊一樣）。
-START_ROWS = list(VILLAGE[1:])      # 不含小村莊的進場北段
-START_ROWS[2] = ("N", 200.0)        # ＝第 1 排走完後那一段換排（原本 175）
+START_TENT_ROW_STEP = 200.0
+
+def _rows_with_first_step(step):
+    """複製共享橫排，把**第一個北向換排**換成 step；不靠固定索引，加減段也不會打錯。"""
+    rows = list(VILLAGE_ROWS)
+    for i, action in enumerate(rows):
+        if action[0] == "N":
+            rows[i] = ("N", step)
+            return rows
+    raise ValueError("橫排裡沒有北向換排段，無法套用起始之地的避帳篷距離")
+
+START_ROWS = _rows_with_first_step(START_TENT_ROW_STEP)
 
 # 起始之地只有前 2 段是自己的（北到帳篷 → 休息）。
 # 使用者 2026-12-13：「出帳篷就相當於小村莊第一段北出來」→ 休息完不再往西，
@@ -467,10 +482,15 @@ def next_stop(now, last, village_first_cut=None):
 
 
 # 起始之地後段＝小村莊的橫排走法（START_ROWS）→ 停頓點直接沿用。
-# 段號要平移 _SHIFT：起始之地第 6 段＝小村莊第 3 段（第 1 排走完）…
+# 段號要平移 _SHIFT：起始之地第 4 段＝小村莊第 3 段（第 1 排走完）…
 # 用平移而不是寫死數字，日後前段再增減段落時對應關係會自動跟上。
-_SHIFT = len(START_PREFIX) - 1      # 前段 4 段 vs 小村莊前段 1 段（只差進場北與休息）
+_SHIFT = len(START_PREFIX) - 1      # 前段 2 段 vs 小村莊前段 1 段（只差進場北與休息）
 SETTLE_LEGS["start"] = {n + _SHIFT: s for n, s in SETTLE_LEGS["village"].items() if n >= 3}
+
+# 每區從第幾段開始是共用的小村莊橫排（拖 VILLAGE_DRAG）；前面的段是進場或休息。
+# 用「第幾段開始」描述，不在 route_drag 裡分區域寫死：前段增減時只改這裡。
+ROW_START = {"village": len(VILLAGE) - len(VILLAGE_ROWS) + 1,
+             "start": len(START_PREFIX) + 1}
 
 
 def route_act(act):
@@ -495,9 +515,7 @@ def route_drag(area, leg_number):
         return override
     if area == "farm" and leg_number not in ENTRY_LEGS["farm"]:
         return FARM_DRAG
-    if area == "village" and leg_number not in ENTRY_LEGS["village"]:
-        return VILLAGE_DRAG
-    if area == "start" and leg_number > len(START_PREFIX):
+    if leg_number >= ROW_START.get(area, float("inf")):
         return VILLAGE_DRAG
     if leg_number in ENTRY_LEGS[area]:
         return ENTRY_WEST_DRAG if d == "L" else ENTRY_DRAG

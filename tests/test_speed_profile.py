@@ -171,14 +171,13 @@ class PerLegSettleTest(unittest.TestCase):
         # 每排只往一個方向走一次，而且來回兩排方向相反（不沿同一排來回）
         rows = [act for act in cf.ROUTES['village'] if act[0] in "LR"]
         self.assertEqual([d for d, _ in rows], ['R', 'L', 'R', 'L'])
-        # 三排等長（往東多走多少，排長就加多少，西端才會停在同一條邊）
-        row_px = {px for _, px in rows[1:]}
-        self.assertEqual(len(row_px), 1)
-        self.assertGreater(row_px.pop(), 500.0)
-        # 三排、換排距離平均分散
+        self.assertEqual(rows[0], ('R', cf.VILLAGE_EAST_PX))
+        # 三排等長，而且東端＋排長要讓西端停在 -500（舊路線的西邊界）
+        self.assertEqual({px for _, px in rows[1:]}, {cf.VILLAGE_ROW_PX})
+        self.assertEqual(cf.VILLAGE_EAST_PX - cf.VILLAGE_ROW_PX, -500.0)
+        # 換排距離平均分散
         steps = [px for d, px in cf.ROUTES['village'] if d == "N"][1:]
-        self.assertEqual(len(steps), 2)
-        self.assertEqual(steps[0], steps[1])
+        self.assertEqual(steps, [cf.VILLAGE_ROW_STEP, cf.VILLAGE_ROW_STEP])
 
     def test_no_primary_leg_pauses(self):
         # 2026-12-13 使用者：兩區第 1 排走完的 0.2 秒都移除
@@ -197,9 +196,16 @@ class PerLegSettleTest(unittest.TestCase):
                          [('N', 450.0), ('REST',)])
         self.assertEqual(cf.ROUTES['start'][2:], cf.START_ROWS)
         # 休息後接同一組橫排，只差在避開小帳篷的第一次換排（北 200）
+        self.assertEqual(len(cf.START_ROWS), len(cf.VILLAGE) - 1)
         diffs = [i for i, (a, b) in enumerate(zip(cf.START_ROWS, cf.VILLAGE[1:])) if a != b]
         self.assertEqual(diffs, [2])
-        self.assertEqual(cf.START_ROWS[2][0], 'N')
+        self.assertEqual(cf.START_ROWS[2], ('N', cf.START_TENT_ROW_STEP))
+
+    def test_start_rows_builder_fails_loudly_without_a_north_step(self):
+        # 橫排若沒有北向換排，_rows_with_first_step 要報錯，不能默默回傳沒改到的路線
+        with patch.object(cf, 'VILLAGE_ROWS', [('R', 450.0), ('L', 950.0)]):
+            with self.assertRaises(ValueError):
+                cf._rows_with_first_step(cf.START_TENT_ROW_STEP)
 
     def test_start_rows_use_village_drag(self):
         # 休息後的橫排跟小村莊同一組拖曳；只有北 450 是進場拖曳
