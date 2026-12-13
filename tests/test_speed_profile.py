@@ -180,42 +180,34 @@ class PerLegSettleTest(unittest.TestCase):
         self.assertEqual(len(steps), 2)
         self.assertEqual(steps[0], steps[1])
 
-    def test_only_leg3_pauses_and_shifts_to_start(self):
-        # 2026-12-13：小村莊第 1 排走完（第 3 段）停 0.2 秒；起始之地平移成第 6 段
-        self.assertEqual(cf.route_settle('village', 3), 0.2)
-        self.assertEqual(cf.route_settle('start', 6), 0.2)
-        self.assertEqual([n for n in range(1, len(cf.ROUTES['village']) + 1)
-                          if cf.route_settle('village', n)], [3])
-        self.assertEqual([n for n in range(1, len(cf.ROUTES['start']) + 1)
-                          if cf.route_settle('start', n)], [6])
-
-    def test_start_rows_keep_the_village_pauses(self):
-        # 起始之地後段＝小村莊橫排跡法 → 第 1 排走完（起始之地第 6 段）也停 0.2 秒
-        self.assertEqual(cf.route_settle('start', 6), 0.2)
-        for n in list(range(1, 6)) + list(range(7, len(cf.ROUTES['start']) + 1)):
-            self.assertEqual(cf.route_settle('start', n), 0.0)
+    def test_no_primary_leg_pauses(self):
+        # 2026-12-13 使用者：兩區第 1 排走完的 0.2 秒都移除
+        for area in ('village', 'start'):
+            pauses = [n for n in range(1, len(cf.ROUTES[area]) + 1)
+                      if cf.route_settle(area, n)]
+            self.assertEqual(pauses, [], area)
 
     def test_farm_does_not_pause_yet(self):
         self.assertEqual([n for n in range(1, len(cf.ROUTES['farm']) + 1)
                           if cf.route_settle('farm', n)], [])
 
     def test_start_route_is_prefix_plus_village_rows(self):
-        self.assertEqual([a[:2] for a in cf.ROUTES['start'][:4]],
-                         [('N', 450.0), ('REST',), ('L', 150.0), ('L', 300.0)])
-        self.assertEqual(cf.ROUTES['start'][4:], cf.VILLAGE[1:])
+        # 出帳篷就等於小村莊第一段北出來 → 只留北 450 與休息，不再往西
+        self.assertEqual([a[:2] for a in cf.ROUTES['start'][:2]],
+                         [('N', 450.0), ('REST',)])
+        self.assertEqual(cf.ROUTES['start'][2:], cf.START_ROWS)
+        # 休息後接同一組橫排，只差在避開小帳篷的第一次換排（北 200）
+        diffs = [i for i, (a, b) in enumerate(zip(cf.START_ROWS, cf.VILLAGE[1:])) if a != b]
+        self.assertEqual(diffs, [2])
+        self.assertEqual(cf.START_ROWS[2][0], 'N')
 
-    def test_start_after_rest_is_fast_then_forest(self):
-        # 休息完先走一段快的（拖 ENTRY_WEST_DRAG）、再走林內一般的 230
-        # （2026-12-13 起小村莊第 3 段是橫排、拖 VILLAGE_DRAG，跟起始之地不再同步）
-        self.assertEqual(cf.route_drag('start', 3), cf.ENTRY_WEST_DRAG)
-        self.assertEqual(cf.route_drag('start', 4), cf.FOREST_DRAG)
-        # 第 5 段起是橫排（跟小村莊同一組拖曳）
-        self.assertEqual(cf.route_drag('start', 5), cf.VILLAGE_DRAG)
-        self.assertEqual(cf.route_drag('start', 6), cf.VILLAGE_DRAG)
-        # 2026-12-08：林內升到拖 250 後與進場西段同值，所以只要求不慢於林內
+    def test_start_rows_use_village_drag(self):
+        # 休息後的橫排跟小村莊同一組拖曳；只有北 450 是進場拖曳
+        self.assertEqual(cf.route_drag('start', 1), cf.ENTRY_DRAG)
+        self.assertEqual(cf.route_drag('village', 1), cf.ENTRY_DRAG)
+        for n in range(3, len(cf.ROUTES['start']) + 1):
+            self.assertEqual(cf.route_drag('start', n), cf.VILLAGE_DRAG)
         self.assertGreaterEqual(cf.speed_of(cf.ENTRY_WEST_DRAG), cf.speed_of(cf.FOREST_DRAG))
-        # 兩段合計仍是原本的西 450，終點不變
-        self.assertEqual(cf.ROUTES['start'][2][1] + cf.ROUTES['start'][3][1], 450.0)
 
     def test_entry_north_leg_is_the_long_travel_leg(self):
         d, px = cf.route_act(cf.ROUTES['village'][0])[:2]
