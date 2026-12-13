@@ -124,7 +124,7 @@ class PerLegDragOverrideTest(unittest.TestCase):
         self.assertEqual(cf.route_act(cf.ROUTES['village'][2]), ('L', 300.0, 150.0))
         self.assertEqual(cf.route_drag('village', 3), 150)
         # 隔壁段不受影響
-        self.assertEqual(cf.route_drag('village', 4), cf.FOREST_DRAG)
+        self.assertEqual(cf.route_drag('village', 4), cf.VILLAGE_DRAG)
 
     def test_override_beats_entry_drag(self):
         cf.ROUTES['village'][0] = ('N', 1000.0, 600)
@@ -151,66 +151,76 @@ class PerLegSettleTest(unittest.TestCase):
     """到點停頓：只有 SETTLE_LEGS 指到的段才停，其餘用 SETTLE（預設 0）。"""
 
     def test_only_listed_legs_pause(self):
-        pauses = [n for n in range(1, 19) if cf.route_settle('village', n)]
+        last = len(cf.ROUTES['village'])
+        pauses = [n for n in range(1, last + 1) if cf.route_settle('village', n)]
         self.assertEqual(pauses, sorted(cf.SETTLE_LEGS['village']))
 
     def test_unlisted_leg_uses_global_default(self):
         self.assertEqual(cf.SETTLE, 0.0)
         self.assertEqual(cf.route_settle('village', 1), 0.0)
-        self.assertEqual(cf.route_settle('village', 18), 0.0)
+        self.assertEqual(cf.route_settle('village', len(cf.ROUTES['village'])), 0.0)
 
-    def test_all_forest_legs_use_forest_drag(self):
-        # 2026-12-08：林內是 230；15 段之後降成 210，但 16 段（最後一段南）走 250 免得過頭
-        for n in range(3, len(cf.ROUTES['village']) + 1):
-            if n == 16:
-                expected = 250
-            elif n >= 15:
-                expected = 210
-            else:
-                expected = cf.FOREST_DRAG
-            self.assertEqual(cf.route_drag('village', n), expected)
-        # 進場兩段維持原本的專用拖曳
+    def test_village_row_legs_use_village_drag(self):
+        # 2026-12-13：小村莊改成橫排（每排只走一次），只有第 1 段是進場
+        for n in range(2, len(cf.ROUTES['village']) + 1):
+            self.assertEqual(cf.route_drag('village', n), cf.VILLAGE_DRAG)
         self.assertEqual(cf.route_drag('village', 1), cf.ENTRY_DRAG)
-        self.assertEqual(cf.route_drag('village', 2), cf.ENTRY_WEST_DRAG)
+        self.assertLess(cf.speed_of(cf.VILLAGE_DRAG), cf.speed_of(cf.FOREST_DRAG))
+
+    def test_village_is_a_single_pass_row_sweep(self):
+        # 每排只往一個方向走一次，而且來回兩排方向相反（不沿同一排來回）
+        rows = [act for act in cf.ROUTES['village'] if act[0] in "LR"]
+        self.assertEqual([d for d, _ in rows], ['R', 'L', 'R', 'L'])
+        # 三排等長（往東多走多少，排長就加多少，西端才會停在同一條邊）
+        row_px = {px for _, px in rows[1:]}
+        self.assertEqual(len(row_px), 1)
+        self.assertGreater(row_px.pop(), 500.0)
+        # 三排、換排距離平均分散
+        steps = [px for d, px in cf.ROUTES['village'] if d == "N"][1:]
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(steps[0], steps[1])
 
     def test_only_leg3_pauses_and_shifts_to_start(self):
-        # 2026-12-08：林內停頓全移除後又補回第 3 段 0.2 秒（起始之地平移成第 4 段）
+        # 2026-12-13：小村莊第 1 排走完（第 3 段）停 0.2 秒；起始之地平移成第 6 段
         self.assertEqual(cf.route_settle('village', 3), 0.2)
-        self.assertEqual(cf.route_settle('start', 4), 0.2)
+        self.assertEqual(cf.route_settle('start', 6), 0.2)
         self.assertEqual([n for n in range(1, len(cf.ROUTES['village']) + 1)
                           if cf.route_settle('village', n)], [3])
         self.assertEqual([n for n in range(1, len(cf.ROUTES['start']) + 1)
-                          if cf.route_settle('start', n)], [4])
+                          if cf.route_settle('start', n)], [6])
 
-    def test_start_shares_village_tail_pauses(self):
-        # 起始之地第 5 段起＝小村莊第 4 段起 → 停頓點必須一致（段號平移 1：前段多了 REST）
-        for n in range(4, len(cf.ROUTES['start']) + 1):
-            self.assertEqual(cf.route_settle('start', n), cf.route_settle('village', n - 1))
-        # 前段是自己的（進場、休息、西 150 快走），不停
-        for n in (1, 2, 3):
+    def test_start_rows_keep_the_village_pauses(self):
+        # 起始之地後段＝小村莊橫排跡法 → 第 1 排走完（起始之地第 6 段）也停 0.2 秒
+        self.assertEqual(cf.route_settle('start', 6), 0.2)
+        for n in list(range(1, 6)) + list(range(7, len(cf.ROUTES['start']) + 1)):
             self.assertEqual(cf.route_settle('start', n), 0.0)
 
     def test_farm_does_not_pause_yet(self):
         self.assertEqual([n for n in range(1, len(cf.ROUTES['farm']) + 1)
                           if cf.route_settle('farm', n)], [])
 
-    def test_start_route_is_prefix_plus_village_tail(self):
+    def test_start_route_is_prefix_plus_village_rows(self):
         self.assertEqual([a[:2] for a in cf.ROUTES['start'][:4]],
                          [('N', 450.0), ('REST',), ('L', 150.0), ('L', 300.0)])
-        self.assertEqual(cf.ROUTES['start'][4:], cf.VILLAGE[3:])
+        self.assertEqual(cf.ROUTES['start'][4:], cf.VILLAGE[1:])
 
     def test_start_after_rest_is_fast_then_forest(self):
-        # 休息完先走一段快的（拖 ENTRY_WEST_DRAG）、再走林內一般的 180（與小村莊第 3 段同步）
+        # 休息完先走一段快的（拖 ENTRY_WEST_DRAG）、再走林內一般的 230
+        # （2026-12-13 起小村莊第 3 段是橫排、拖 VILLAGE_DRAG，跟起始之地不再同步）
         self.assertEqual(cf.route_drag('start', 3), cf.ENTRY_WEST_DRAG)
         self.assertEqual(cf.route_drag('start', 4), cf.FOREST_DRAG)
-        self.assertEqual(cf.route_drag('start', 4), cf.route_drag('village', 3))
+        # 第 5 段起是橫排（跟小村莊同一組拖曳）
+        self.assertEqual(cf.route_drag('start', 5), cf.VILLAGE_DRAG)
+        self.assertEqual(cf.route_drag('start', 6), cf.VILLAGE_DRAG)
         # 2026-12-08：林內升到拖 250 後與進場西段同值，所以只要求不慢於林內
         self.assertGreaterEqual(cf.speed_of(cf.ENTRY_WEST_DRAG), cf.speed_of(cf.FOREST_DRAG))
         # 兩段合計仍是原本的西 450，終點不變
         self.assertEqual(cf.ROUTES['start'][2][1] + cf.ROUTES['start'][3][1], 450.0)
 
-    def test_leg_12_north_is_longer(self):
-        self.assertEqual(cf.route_act(cf.ROUTES['village'][11])[:2], ('N', 150.0))
+    def test_entry_north_leg_is_the_long_travel_leg(self):
+        d, px = cf.route_act(cf.ROUTES['village'][0])[:2]
+        self.assertEqual(d, 'N')
+        self.assertGreater(px, 500.0)
 
 
 class PearlTest(unittest.TestCase):
