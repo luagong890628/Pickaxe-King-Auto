@@ -61,13 +61,10 @@ def main():
 
     print(f"\n拖曳px  實走px  等效px/秒  相對最大速度")
     base = max((r[1] for r in rows if r[1]), default=0) or 1
-    seen = {}
     for L, dist, score, src in rows:
         if dist is None:
             print(f"{L:>6}  {'—':>6}  {'—':>9}  —")
             continue
-        n = seen.get(L, 0) + 1
-        seen[L] = n
         print(f"{L:>6}  {dist:>6.0f}  {dist / (args.hold / 1000):>9.0f}  {dist / base:>11.2f}")
     return 0
 

@@ -542,6 +542,18 @@ class DetectTargetTest(unittest.TestCase):
                            if target.startswith('192.168.18.21:') else 'OTHERPHONE1234')
         self.assertEqual(got, '192.168.18.21:36021')
 
+    def test_mdns_connect_never_returns_another_phone(self):
+        """mDNS 連線後 devices 若只有別台手機在線，不能回傳別台（仍必須符合序號）。"""
+        other = 'adb-OTHERPHONE1234-ABCDEF._adb-tls-connect._tcp'
+        with self.assertRaisesRegex(RuntimeError, self.SERIAL):
+            self.detect_with_responses([
+                completed(0, stdout=b'List of devices attached\n'),
+                completed(0, stdout=self.MDNS_SERVICES),
+                completed(0, stdout=b'connected to 192.168.18.21:41951\n'),
+                completed(0, stdout=b'List of devices attached\n'
+                                    + other.encode() + b'\tdevice\n'),
+            ], serial_of=lambda target: 'OTHERPHONE1234')
+
     def test_does_not_connect_to_other_phones_mdns_endpoint(self):
         """別台手機的 mDNS 端點連都不連，否則會多一個 transport 可能被誤點。"""
         services = (b'List of discovered mdns services\n'

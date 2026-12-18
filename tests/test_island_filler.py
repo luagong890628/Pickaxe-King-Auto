@@ -138,8 +138,7 @@ class IslandFillerContractTest(unittest.TestCase):
         self.assertEqual(calls, [('L', 350.0, cf.ENTRY_WEST_DRAG)] +
                          [(d, px, cf.FARM_DRAG) for d, px in cf.FILL_ROUTE['farm']])
 
-    def exercise_filler(self, seconds, deadline, choices, cooldown=lambda: True,
-                        visited=None):
+    def exercise_filler(self, seconds, deadline, choices, visited=None):
         now = [100.0]
         moves, transfers, rows = [], [], []
 
@@ -151,7 +150,6 @@ class IslandFillerContractTest(unittest.TestCase):
         with (patch.object(cf, 'choose_island', side_effect=choices) as choose,
               patch.object(cf, 'teleport', side_effect=lambda area, rec: transfers.append((area, now[0]))),
               patch.object(cf, 'leg', side_effect=move),
-              patch.object(cf, '_teleport_cooldown_ready', side_effect=lambda: cooldown()),
               patch.object(cf.time, 'time', side_effect=lambda: now[0]),
               patch.object(cf.time, 'perf_counter', side_effect=lambda: now[0])):
             worked = cf.run_island_filler(rows.append, deadline, visited)
@@ -167,19 +165,17 @@ class IslandFillerContractTest(unittest.TestCase):
         self.assertEqual(len(choose.call_args_list), 1)   # 走到中心但最低停留尚未滿
         # 註：mock 記的是同一個 set 的參考，事後看內容一定是累積後的，故只驗次數。
 
-    def test_cooldown_unready_continues_complete_loops_without_menu_or_sleep(self):
-        checks = iter([False, False, True])
+    def test_center_before_minimum_returns_after_complete_loops_without_sleep(self):
         with patch.object(cf.time, 'sleep', side_effect=AssertionError('stationary wait')):
             moves, transfers, rows, _, _ = self.exercise_filler(
-                0.5, 101.0, ['ice', None], cooldown=lambda: next(checks))
+                0.5, 101.0, ['ice', None])
         self.assertEqual([a for a, _ in transfers], ['ice'])
         self.assertEqual(len(moves), 20)  # entry2 + 18 spiral gestures before the deadline boundary
         self.assertEqual(rows[-1]['decision'], 'center_before_minimum')
 
-    def test_switch_waits_for_cooldown_by_walking_more_loops(self):
-        checks = iter([False, False, True, True])
+    def test_short_deadline_still_completes_full_spiral(self):
         moves, transfers, _, _, _ = self.exercise_filler(
-            3.0, 145.0, ['ice', 'shark', None], cooldown=lambda: next(checks, True))
+            3.0, 145.0, ['ice', 'shark', None])
         self.assertEqual(transfers, [('ice', 100.0)])
         self.assertEqual(len([m for m in moves if m[0] == '冰雪魔像島補空檔']), 20)
 
@@ -212,7 +208,6 @@ class IslandFillerContractTest(unittest.TestCase):
 
         with (patch.object(cf, 'teleport', side_effect=lambda area, rec: transfers.append(area)),
               patch.object(cf, 'leg', side_effect=move),
-              patch.object(cf, '_teleport_cooldown_ready', return_value=True),
               patch.object(cf.time, 'time', side_effect=lambda: now[0]),
               patch.object(cf.time, 'perf_counter', side_effect=lambda: now[0])):
             worked = cf.run_island_filler(lambda _: None, 1000.0, visited, last)

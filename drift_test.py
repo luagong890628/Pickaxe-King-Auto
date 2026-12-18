@@ -64,7 +64,8 @@ def main() -> int:
             continue
         dx, dy = m[0], m[1]                    # world_shift 回的就是角色位移，不要再取負號
         reliable = m[3] != "低信心" and m[2] >= 0.5
-        rows.append((dx, dy, m[2], m[3])) if reliable else None
+        if reliable:
+            rows.append((dx, dy, m[2], m[3]))
         print(f"  run{i}: 實走 ({dx:+.0f},{dy:+.0f})  誤差 ({dx - ex:+.0f},{dy - ey:+.0f})"
               f"  [{m[3]} {m[2]:.2f}]{'' if reliable else '  ← 不可信，不列入統計'}", flush=True)
 

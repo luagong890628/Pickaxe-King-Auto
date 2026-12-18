@@ -83,7 +83,7 @@ def main():
     ap.add_argument("--template", action="store_true",
                     help="量測只信範本比對（預設是範本＋相位相關交叉驗證，較穩）")
     ap.add_argument("--drag", type=float, default=None,
-                    help="覆寫拖曳長度＝搖桿速度（250≈343px/秒、400≈488、500≈541）")
+                    help="覆寫拖曳長度＝搖桿速度（250≈466px/秒、400≈650、500≈721）")
     ap.add_argument("--speed-scale", type=float, default=None,
                     help="全域速度倍率（遊戲改跑速後用；量 k 時先留 1.0）")
     ap.add_argument("--force", action="store_true", help="即使前景不是遊戲也照跑")

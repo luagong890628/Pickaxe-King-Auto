@@ -222,7 +222,7 @@ def detect_target(wait_s: float = 20.0) -> str:
             subprocess.run([adb_path(), "connect", endpoint], capture_output=True, timeout=30)
         if tried:
             online, _ = _devices()      # 連上不等於馬上列進 devices
-            serial = _pick_serial(online)
+            serial = _pick_serial(online, wanted)
             if serial:
                 return serial
         if time.monotonic() >= deadline:

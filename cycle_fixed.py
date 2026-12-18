@@ -1,6 +1,5 @@
-"""機械化固定流程：小村莊 → 起始之地（含休息）→ 直接重複。
+"""機械化固定流程：依刷新排程走自由農場A、小村莊、起始之地，空檔補島嶼。
 
-實驗版：進場快、林內慢，不加移動後停頓；保留傳送與休息的必要等待。
 全部固定座標、固定路線 px，預設不截圖、不偵測、不量測。
 
 用法：
@@ -418,7 +417,7 @@ def island_pass_actions(area):
     inward = []
     for act in island_actions(area, max_loops=4):
         if act[0] != ISLAND_RING_MARK:
-            d, px, _ = route_act(act)
+            d, px, _ = act
             inward.append((d, px, 200.0))
     opposite = {"N": "S", "S": "N", "L": "R", "R": "L"}
     outward = [(opposite[d], px, drag) for d, px, drag in reversed(inward)]
@@ -442,13 +441,9 @@ def _teleport_cooldown_wait(now=None):
                - (now - _last_teleport))
 
 
-def _teleport_cooldown_ready():
-    return _teleport_cooldown_wait() <= 0.0
-
-
 def primary_cycle_limit(cycles):
     """--cycles counts the three primary areas, never island filler routes."""
-    return None if cycles is None else cycles * 3
+    return None if cycles is None else cycles * len(MAIN_ORDER)
 
 
 def next_stop(now, last, village_first_cut=None):
@@ -703,7 +698,7 @@ def run_area(area, rec, no_pearl=False):
 
 
 def run_island_filler(rec, deadline, visited=None, last=None):
-    """Fill until deadline, yielding only after a complete loop and >=12s dwell.
+    """Fill until deadline, yielding only after a complete loop and >=13s dwell.
 
     ``visited`` 由呼叫端持有、跨多次呼叫累積：**同一個補空檔窗口內每座島只去一次**。
     ``last`` 是主迴圈的 last_visit：每次進島就記「開始採集」時刻，
@@ -737,8 +732,6 @@ def run_island_filler(rec, deadline, visited=None, last=None):
                 continue
             d, px, override = route_act(act)
             drag = override if override is not None else 300
-            if area == "monster_a":
-                drag = override
             img = leg(img, d, px, rec, f"{LABEL[area]}補空檔",
                       drag_len=drag,
                       settle=0)
