@@ -34,7 +34,7 @@ def area_seconds(area):
 if __name__ == "__main__":
     pearl = cf.PEARL_WEST / cf.speed_of(cf.PEARL_DRAG) + cf.PEARL_EAST / cf.speed_of(cf.PEARL_DRAG) + cf.PEARL_WAIT + 2 * OVERHEAD
     total = 0.0
-    for a in ("village", "start", "farm_b", "farm"):
+    for a in cf.MAIN_ORDER:
         s = area_seconds(a)
         total += s
         print(f"{cf.LABEL[a]:8s} {s:6.1f}s")

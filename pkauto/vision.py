@@ -1,4 +1,4 @@
-"""影像工具：世界位移量測、模板比對、區域裁切。"""
+"""影像工具：世界位移量測、模板比對。"""
 from __future__ import annotations
 
 import cv2
@@ -22,11 +22,6 @@ def normalize_brightness(img: np.ndarray, target: float = 130.0) -> np.ndarray:
 
 def to_gray(img: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
-
-
-def crop(img: np.ndarray, box) -> np.ndarray:
-    y1, y2, x1, x2 = box
-    return img[y1:y2, x1:x2]
 
 
 def scroll(a: np.ndarray, b: np.ndarray, box=PLAY_BOX):
@@ -57,13 +52,6 @@ def find(img: np.ndarray, tpl: np.ndarray, threshold: float = 0.75):
         return None
     h, w = tpl.shape[:2]
     return max_loc[0] + w // 2, max_loc[1] + h // 2, float(max_val)
-
-
-def diff(a: np.ndarray, b: np.ndarray, box=None) -> float:
-    """兩張圖的平均像素差（0–255）。box 可限定區域。"""
-    if box is not None:
-        a, b = crop(a, box), crop(b, box)
-    return float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean())
 
 
 PATCH_SPOTS = [

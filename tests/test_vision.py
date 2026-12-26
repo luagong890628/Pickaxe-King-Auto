@@ -75,19 +75,5 @@ class FindTest(unittest.TestCase):
             vision.find(img, tpl)
 
 
-class DiffTest(unittest.TestCase):
-    def test_diff_zero_for_same_image(self):
-        a = make_scene(4)
-        self.assertEqual(vision.diff(a, a.copy()), 0.0)
-
-    def test_diff_respects_box(self):
-        a = make_scene(5)
-        b = a.copy()
-        b[100:200, 100:200] = 0  # 只在 box 外改動
-        box = (300, 600, 300, 600)
-        self.assertEqual(vision.diff(a, b, box=box), 0.0)
-        self.assertGreater(vision.diff(a, b, box=(0, 300, 0, 300)), 0.0)
-
-
 if __name__ == "__main__":
     unittest.main()

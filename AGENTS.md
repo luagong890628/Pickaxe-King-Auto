@@ -20,9 +20,8 @@ All general rules in the parent `D:\project\AGENTS.md` apply; this file lists on
 ## Current Approach (user decision 2026-10-21: purely mechanical fixed flow)
 
 - The only main program is `cycle_fixed.py`: **no screen detection at all**, everything is fixed coordinates + fixed step counts.
-- One round: teleport to the small village → 3 steps north → left 1, north 1, right 2, south 1 → teleport to the starting land → 2 steps north → tap (721,1839) to rest → left 1, north 1, right 2, south 1 → wait 30 seconds. Measured: 112 seconds per round.
-- Teleport stone (1340,1670); menu cells (330,1464)/(720,1434) (swipe the menu up once manually first to reset it).
-- One step = drag 250px, hold 950ms ≈ walk 300px (joystick-style: distance depends on hold time, not drag length).
+- Current scheduler (2026-12-26): every station has its own cooldown (`REFRESH`). Primary areas run in fixed priority `village → start → farm_b → farm`; only when all primary areas are cooling does the scheduler rotate the five islands (monster_a, ice, shark, duck, truffle), earliest-ready first. A station is skipped until refreshed; when everything is cooling it sleeps until the soonest one. See README for route details (village/start horizontal rows, farm A/B 5-row harvest, monster_a 6 horizontal rows ×2 passes, other islands inward spiral).
+- Teleport stone (1340,1670); menu cells in `TILE` (swipe the menu up once to reset it first).
 - **Do not reintroduce screen detection**: every previous detection / map / touch-replay approach proved unstable and was removed (see the history section of the README and git history).
 
 ## Process Management (learned the hard way)
