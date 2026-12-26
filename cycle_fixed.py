@@ -1,4 +1,4 @@
-"""機械化固定流程：依刷新排程走自由農場A、小村莊、起始之地，空檔補島嶼。
+"""機械化固定流程：全部站點依固定優先順序輪流，冷卻中的跳過，直到刷新才回去。
 
 全部固定座標、固定路線 px，預設不截圖、不偵測、不量測。
 
@@ -24,8 +24,8 @@ MENU_SCROLL_TO = (720, 2250)
 MENU_SCROLL_MS = 300
 # ---- 傳送選單座標 ----
 # 1440×3120 實機選單歸頂後的固定點；2026-11-14 八個新版標記已由使用者確認。
-# 標記確認不等同實際傳送驗收；怪物島 A 已授權加入補空檔排程。
-TILE = {"farm": (350, 1133), "village": (350, 2190), "start": (720, 2190),
+# 標記確認不等同實際傳送驗收；怪物島 A 已授權加入排程。
+TILE = {"farm": (350, 1133), "farm_b": (1066, 1133), "village": (350, 2190), "start": (720, 2190),
         "monster_a": (350, 793),  # 怪物島 A
         "ice": (1066, 1480),      # 冰雪魔像島
         "shark": (711, 1480),     # 鯊魚島
@@ -83,12 +83,12 @@ FOREST_DRAG = 230      # 林內。2026-12-08 使用者：180 → 200 → 220 →
 #   若加了停頓還是有某一段漏砍，別動全域值，直接在該段寫第三個元素覆寫（見 route_act）：
 #       ("L", 300.0, 140)   ← 這段拖 140，其餘仍用 FOREST_DRAG
 VILLAGE_DRAG = 190     # 小村莊橫排拖曳（2026-12-13 使用者：230 → 210 → 190，再慢一些≈352px/秒）
-FARM_DRAG = 180        # 自由農場A 採收拖曳（2026-12-03 由 150 改 180＝334px/秒，使用者指定）
+FARM_DRAG = 180        # 自由農場A／B 採收拖曳（2026-12-03 由 150 改 180＝334px/秒，使用者指定）
 # 演進：300（552px/秒）→ 250（466）→ **150（278）**，跟其他區的林內速度一致。
 # 農場是 700px 的長腿來回、佔全部距離約一半，所以這裡的速度對一輪長度影響最大。
 # 進場段（用 ENTRY_DRAG / ENTRY_WEST_DRAG 的段）。'L' 方向的進場段用 ENTRY_WEST_DRAG。
 # 兩區目前都只有第 1 段（往北進林）是進場；起始之地第 2 段是休息，不走。
-ENTRY_LEGS = {"village": (1,), "start": (1,), "farm": (1,)}
+ENTRY_LEGS = {"village": (1,), "start": (1,), "farm": (1,), "farm_b": (1,)}
 # 第 2 段起已經是林內的橫排，用 VILLAGE_DRAG 邊走邊砍（見 route_drag 的 ROW_START）。
 # 為什麼不是 400（488px/秒）：2026-10-22 交替實測同一 400px 腿，
 #   拖 400 → 395/387/387/392（平均 390、離散 3.9）
@@ -120,6 +120,7 @@ SETTLE_LEGS = {
     "village": {},  # 2026-12-13 使用者：第 1 排走完也不要停（原本 0.2 秒）
     "start": {},    # 起始之地平移過來也一樣不停
     "farm": {},     # 自由農場A 同上
+    "farm_b": {},   # 自由農場B 同上（沿用 A 路線）
 }
 MEASURE = False        # 每段量位移（截圖 0.76s／段）；調 px 要數字時用 --measure
 VERBOSE = False        # False＝console 只印大項目（輪次、傳送、休息）；log.jsonl 一律記全部
@@ -128,7 +129,9 @@ MEASURE_TEMPLATE = False   # True＝量測一律走範本比對（慢 0.8s/段�
 DIRS = {"N": (0, -1), "S": (0, 1), "L": (-1, 0), "R": (1, 0)}
 NAMES = {"N": "北", "S": "南", "L": "西", "R": "東"}
 
-# ---- 自由農場 A：進場後照固定順序掃過 5 排作物（不是補時間）----
+# ---- 自由農場 A／B：進場後照固定順序掃過 5 排作物（不是補時間）----
+# 2026-12-26 新增自由農場B：座標 (1066, 1133)，路程與 A 相同（實機實採 43.9 秒全部採完），
+# 所以 B 直接共用 A 的採收路線；刷新時間 280 秒（4 分 40 秒，使用者提供）。
 # 2026-12-03 使用者：作物從 2 排變 5 排，舊版「第 1、2 排之間來回」只顧得到最上面兩排。
 # 揮鎬一次吃前後兩排 → 走在「兩排中間那條線」就顧得到兩排；但**傳送落點只搆得到第 5 排**
 # （使用者 2026-12-03 實測），所以第 5 排自己單排掃一趟，上面 4 排再兩排一組：
@@ -145,7 +148,7 @@ FARM_BAND_PX = 700.0
 # 只是整體縮到約九成（使用者 2026-12-03：之前改成相等或大幅縮短都不行，比照原比例小幅降低）。
 FARM_NORTH_PX = 250.0     # 第 5 排 → 第 3、4 排那一帶（原 278）
 FARM_NORTH2_PX = 340.0    # → 第 1、2 排那一帶（原 377）
-FILL_ROUTE = {"farm": tuple(
+_FARM_FILL = tuple(
     [("R", FARM_BAND_PX), ("L", FARM_BAND_PX)] * FARM_TRIPS["row5"]   # 傳送落點＝第 5 排
     + [("N", FARM_NORTH_PX)]                                      # → 第 3、4 排那一帶
     + [("R", FARM_BAND_PX), ("L", FARM_BAND_PX)] * FARM_TRIPS["bands"]
@@ -153,7 +156,8 @@ FILL_ROUTE = {"farm": tuple(
     + [("N", FARM_NORTH2_PX)]                                     # → 第 1、2 排那一帶
     + [("L", FARM_BAND_PX), ("R", FARM_BAND_PX)] * FARM_TRIPS["bands"]
     + [("L", FARM_BAND_PX)]                                       # 停在西端
-)}
+)
+FILL_ROUTE = {"farm": _FARM_FILL, "farm_b": _FARM_FILL}
 
 # ---- 里程模型：距離 → 按住時間（由 SPEED_TABLE 換算） ----
 # 同場兩次實測（2026-10-21，run_leg.py village 1 2 --template）：
@@ -266,12 +270,12 @@ START_PREFIX = [
 ]
 
 
-# ---- 島嶼：多餘時間（主三區都在刷新）才去 ----
-# 空檔時只挑**冷卻已結束**的島，誰冷卻結束得最久就先去（`choose_island`）。
-# 宣告順序（怪物島 A → 冰雪魔像 → 鯊魚 → 鴨子 → 松露）只在冷卻結束時刻相同時決定先後，
-# 所以一輪的開場（都沒去過）仍是怪物島 A 第一（使用者 2026-12-08：怪物島擺在兩個樹林區
-# 及農場後面第一順位，鯊魚島、冰雪魔像島「有空再去」）。
-# 冷卻中的島直接跳過 → 不會傳送過去空等，也不會把每個空檔都吃掉。
+# ---- 島嶼：跟主區同一個優先順序輪流（不另外「補空檔」）----
+# 使用者 2026-12-26：每個區塊都是去一次、走完整個流程就進入冷卻；
+# 冷卻時間沒到就不會再去，直到刷新才輪到它。
+# 優先順序：小村莊＋起始之地 → 自由農場B → 自由農場A → 怪物島A → 冰雪魔像島 → 鯊魚島。
+# 宣告順序（怪物島 A → 冰雪魔像 → 鯊魚 → 鴨子 → 松露）決定島嶼間的優先序
+# （使用者 2026-12-08：怪物島擺在最前面，鯊魚島、冰雪魔像島後面）。
 # 路線還空著的島排程器會自動跳過（不會傳送過去發呆）。
 ISLANDS = ("monster_a", "ice", "shark", "duck", "truffle")
 # 暫停中的島：路線、座標、刷新設定全部保留，但是排程器不會傳送過去。
@@ -279,13 +283,12 @@ ISLANDS = ("monster_a", "ice", "shark", "duck", "truffle")
 ISLANDS_PAUSED = ("duck", "truffle")
 ISLAND_ENTRY_LEGS = 2
 ISLAND_SHRINK_PX = 100.0       # 每個循環的每段距離向內縮 100px
-ISLAND_MIN_DWELL = 13.0        # 至少停留 13 秒，保留傳送冷卻安全緩衝
 VILLAGE_FIRST_CUT_INTERVAL = 105.0
 
 # 一趟島的實際耗時（傳送 → 下一座傳送）。2026-10-29 由 6 小時執行紀錄統計，
 # 當時外圈只有 800×400 級別，約 13.6～15.2 秒；2026-10-30 外圈放大到生怪區滿版後
 # 估計約 18 秒（進場 2.4s + 兩圈 7.4s×2 + 傳送 1.2s），實際值待實機驗證。
-# 只用在 --dry-run 的說明與人工估算；排程判斷看 REFRESH 的島嶼冷卻秒數。
+# 只用在 --dry-run 的說明與人工估算；排程判斷只看 REFRESH。
 ISLAND_TRIP_SECONDS = 18.0
 # 怪物島 A 一趟約 61 秒（36 個手勢，2026-11-14 實跑 60.9s），比一般島長很多；
 # 同樣只用在 --dry-run 說明、估算與測試上界，排程判斷不看秒數。
@@ -332,15 +335,19 @@ ISLAND_ROUTES = {
 ROUTES = {
     "village": VILLAGE,
     "start": START_PREFIX + START_ROWS,
+    "farm_b": [("L", 350.0)],
     "farm": [("L", 350.0)],
-    # 自由農場A：傳送落點已站在第 5 排上，進場只往西 350 對齊排尾，採作物由 fill_cycle 執行。
+    # 自由農場A／B：傳送落點已站在第 5 排上，進場只往西 350 對齊排尾，採作物由 fill_cycle 執行。
     **ISLAND_ROUTES,
 }
-LABEL = {"village": "小村莊", "start": "起始之地", "farm": "自由農場A", **ISLAND_LABEL}
+LABEL = {"village": "小村莊", "start": "起始之地", "farm_b": "自由農場B", "farm": "自由農場A",
+         **ISLAND_LABEL}
 
 # ---- 排程：各地區的資源刷新時間（秒）----
 # 主區的優先順序寫在下面的 `MAIN_PRIORITY`（不靠這張表的宣告順序）：
-#   自由農場A 最重要，只要重生了就先去（使用者 2026-12-13），
+#   2026-12-26 使用者：無論如何小村莊＋起始之地優先，再來自由農場B、自由農場A，
+#   再來怪物島A 等島嶼；全部站點同一個優先順序，冷卻中的跳過。
+#   在此之前（2026-12-13）是自由農場A 最重要，只要重生了就先去，
 #   但一個區塊一定整條路線走完才換下一個，不會走到一半就傳送。
 # 為什麼要這個：以前是「小村莊→起始之地→農場」固定一輪，不管有沒有刷新。
 # 以前一輪 98 秒、不管有沒有刷新都走 → **常常白跑一趟**（走過去、什麼都沒有）。
@@ -349,8 +356,9 @@ LABEL = {"village": "小村莊", "start": "起始之地", "farm": "自由農場A
 REFRESH = {
     "village": 100.0,   # 樹重生（實測約 100 秒）
     "start": 100.0,     # 起始之地與小村莊同一批樹
-    "farm": 115.0,      # 作物刷新 1 分 55 秒（使用者 2026-12-10 提供；舊值 240）
-    # 島嶼冷卻（使用者 2026-12-10 提供）：空檔時只挑冷卻結束的島。
+    "farm": 115.0,      # 自由農場A 作物刷新 1 分 55 秒（使用者 2026-12-10 提供；舊值 240）
+    "farm_b": 280.0,    # 自由農場B 作物刷新 4 分 40 秒（使用者 2026-12-26 提供）
+    # 島嶼冷卻（使用者 2026-12-10 提供）：冷卻中不排，跟主區同一規則。
     "monster_a": 140.0,  # 2 分 20 秒（一趟約 61 秒）
     "ice": 71.0,         # 1 分 11 秒（一趟約 18 秒）
     "shark": 71.0,       # 1 分 11 秒（一趟約 18 秒）
@@ -360,7 +368,7 @@ REFRESH = {
 }
 # 加新場地時：ROUTES 加路線、LABEL 加名稱、這裡加刷新秒數、MAIN_PRIORITY 加位置，
 # 排程器就會自動排進去（漏填 MAIN_PRIORITY 會在 import 時 ValueError）。
-MAIN_PRIORITY = ("farm", "village", "start")
+MAIN_PRIORITY = ("village", "start", "farm_b", "farm")
 MAIN_AREAS = tuple(a for a in REFRESH if a not in ISLANDS)
 # 少列或漏列主區 → ValueError，不會默默不排某一區（不想排就加到 ISLANDS_PAUSED 那種地方）。
 MAIN_ORDER = tuple(sorted(MAIN_AREAS, key=MAIN_PRIORITY.index))
@@ -376,24 +384,12 @@ def islands_active():
     return tuple(a for a in ISLANDS if ROUTES.get(a) and a not in ISLANDS_PAUSED)
 
 
-def choose_island(excluded=None, last=None, now=None):
-    """挑這一輪還沒去過、冷卻也已經結束的島；誰冷卻結束得最久就先去。
-
-    `last` 與主區共用同一個字典（area → 上一次開始採集的時刻）；沒去過＝-inf，
-    也就是冷卻早就好了 → 一輪的開場仍照 `ISLANDS` 宣告順序。
-    冷卻還沒結束的島直接跳過，不傳送過去空等。
-    """
-    excluded = set() if excluded is None else set(excluded)
-    last = {} if last is None else last
-    now = time.time() if now is None else now
-    ready = [a for a in islands_active()
-             if a not in excluded and _ready_at(a, last) <= now]
-    if not ready:
-        return None
-    return min(ready, key=lambda a: _ready_at(a, last))
+def schedule_order():
+    """全部站點（主區＋沒暫停、有路線的島）的固定優先順序。"""
+    return MAIN_ORDER + islands_active()
 
 
-ISLAND_RING_MARK = "RING"      # 一圈結束的標記（island_actions → run_island_filler）
+ISLAND_RING_MARK = "RING"      # 一圈結束的標記（island_actions → run_island）
 
 
 def island_actions(area, max_loops=4):
@@ -442,43 +438,32 @@ def _teleport_cooldown_wait(now=None):
 
 
 def primary_cycle_limit(cycles):
-    """--cycles counts the three primary areas, never island filler routes."""
+    """--cycles counts the primary areas, never island stations."""
     return None if cycles is None else cycles * len(MAIN_ORDER)
 
 
 def next_stop(now, last, village_first_cut=None):
     """排程器：回傳 (地區, 還要等幾秒)。等 0 表示現在就可以去。
 
-    兩層：
-    1. **主區**（農場／小村莊／起始之地）先顧，只挑已經刷新的，
-       並照 `MAIN_ORDER` 的順序挑第一個：**自由農場A 最重要，刷新就先去**
-       （使用者 2026-12-13；當天稍早是樹林區優先，已改成農場優先）。
-    2. 主區全都在刷新 → 這是**空檔**，由主迴圈交給島嶼補空檔
-       （只挑冷卻結束的島，見 `choose_island`）。
-    3. 連島都不能去 → 回傳最快好的主區 + 要等多久。
+    全部站點（小村莊、起始之地、自由農場B、自由農場A、怪物島A、冰雪魔像島、
+    鯊魚島）共用同一個優先順序 `schedule_order()`；只挑刷新時間已到（冷卻結束）
+    的站點，照優先順序挑第一個。全部都在冷卻 → 回傳最快好的那個＋要等多久。
+    每個站點去一次、走完整個流程就進入冷卻（REFRESH），冷卻中不會再去。
 
+    village_first_cut：小村莊第一刀時間，未滿 105 秒前不排小村莊。
     last[area] = 上一次「開始採集」的時刻；沒去過視為 -inf（永遠最優先）。
     """
-    main = list(MAIN_ORDER)
-    ready = [a for a in main if _ready_at(a, last) <= now]
-    # 沒去過的主區先補（＝一輪的固定開場 farm → village → start），
-    # 再過來才輪到「都早去過、現在剛好又刷新」的，照 MAIN_ORDER 挑。
-    unvisited = [a for a in ready if a not in last]
-    if unvisited:
-        return unvisited[0], 0.0
-    if village_first_cut is not None:
-        village_ready = village_first_cut + VILLAGE_FIRST_CUT_INTERVAL
-        if now < village_ready:
-            ready = [a for a in ready if a != "village"]
-
-    if ready:
-        # ready 已照 MAIN_ORDER 排好 → 第一趟固定是 farm → village → start
-        return ready[0], 0.0
-    ready_at = {a: _ready_at(a, last) for a in main}
-    if village_first_cut is not None:
-        ready_at["village"] = max(ready_at["village"],
-                                   village_first_cut + VILLAGE_FIRST_CUT_INTERVAL)
-    soonest = min(main, key=lambda a: ready_at[a])
+    order = schedule_order()
+    ready_at = {}
+    for a in order:
+        t = _ready_at(a, last)
+        if a == "village" and village_first_cut is not None:
+            t = max(t, village_first_cut + VILLAGE_FIRST_CUT_INTERVAL)
+        ready_at[a] = t
+    for a in order:
+        if ready_at[a] <= now:
+            return a, 0.0
+    soonest = min(order, key=lambda a: ready_at[a])
     return soonest, max(0.0, ready_at[soonest] - now)
 
 
@@ -514,7 +499,7 @@ def route_drag(area, leg_number):
     d, _, override = route_act(ROUTES[area][leg_number - 1])
     if override is not None:
         return override
-    if area == "farm" and leg_number not in ENTRY_LEGS["farm"]:
+    if area in FILL_ROUTE and leg_number not in ENTRY_LEGS[area]:
         return FARM_DRAG
     if leg_number >= ROW_START.get(area, float("inf")):
         return VILLAGE_DRAG
@@ -630,7 +615,7 @@ def leg(img, d, px, rec, label, drag_len=None, settle=None):
 
 
 def fill_cycle(area, rec, img):
-    """照 FILL_ROUTE 走一次採收路線（自由農場A：三條橫線各來回一趟）。"""
+    """照 FILL_ROUTE 走一次採收路線（自由農場A／B 共用：三條橫線各來回一趟）。"""
     for d, px in FILL_ROUTE[area]:
         img = leg(img, d, px, rec, f"{LABEL[area]}採收",
                   drag_len=FARM_DRAG, settle=0)
@@ -697,71 +682,34 @@ def run_area(area, rec, no_pearl=False):
     return first_cut, img
 
 
-def run_island_filler(rec, deadline, visited=None, last=None):
-    """Fill until deadline, yielding only after a complete loop and >=13s dwell.
+def run_island(area, rec):
+    """傳送到島嶼，把這一趟的路線完整走完（走完即進入冷卻）。
 
-    ``visited`` 由呼叫端持有、跨多次呼叫累積：**同一個補空檔窗口內每座島只去一次**。
-    ``last`` 是主迴圈的 last_visit：每次進島就記「開始採集」時刻，
-    冷卻（`REFRESH` 的島嶼秒數）由 `choose_island` 判斷 → 冷卻中的島不會被排進來。
-    逛完可去的島、或三座都在冷卻，就回主區等樹。
-
-    Cooldown/minimum-dwell overruns keep the current loop moving. The caller's
-    run_area owns the village transfer; a bounded --minutes run can instead
-    stop here without an unnecessary return trip.
+    怪物島A 走向內四圈螺旋＋反向往外一次（`island_pass_actions`，36 個手勢）；
+    其餘島嶼走向內螺旋到中心（`island_actions`）。不中途切斷，下一站由 `next_stop` 決定。
     """
-    visited = set() if visited is None else visited
-    last = {} if last is None else last
-    area = choose_island(visited, last)
-    if area is None:
-        return False
-    while True:
-        teleport(area, rec)
-        visited.add(area)
-        last[area] = time.time()
-        rec({"note": f"[{LABEL[area]}] 開始補空檔", "big": True})
-        img = shot() if MEASURE else None
-        island_started = time.perf_counter()
-        gesture = 0
-        loop_count = 0
-        dwell = 0.0
-        actions = (island_pass_actions(area)
-                   if area == "monster_a" else island_actions(area, max_loops=None))
-        for act in actions:
-            if act[0] == ISLAND_RING_MARK:
-                loop_count += 1
-                continue
-            d, px, override = route_act(act)
-            drag = override if override is not None else 300
-            img = leg(img, d, px, rec, f"{LABEL[area]}補空檔",
-                      drag_len=drag,
-                      settle=0)
-            gesture += 1
-            dwell = island_dwell_elapsed(island_started)
-            rec({"note": f"{LABEL[area]}島停留 {dwell:.1f}s，第{gesture}個手勢",
-                 "island": area, "dwell_s": round(dwell, 3),
-                 "gesture": gesture, "circle": loop_count, "loop": loop_count})
-            # 期限只在螺旋耗盡、到中心後判斷；不切斷中途手勢。
-        else:
-            # 只有螺旋距離縮到中心後才決定離島或換島；不在 13 秒邊界提前中斷。
-            if dwell < ISLAND_MIN_DWELL:
-                rec({"note": f"{LABEL[area]}島已到中心但停留僅 {dwell:.1f}s，繼續等待",
-                     "island": area, "decision": "center_before_minimum"})
-                return True
-            if time.time() >= deadline:
-                rec({"note": f"{LABEL[area]}島已到中心，回主流程",
-                     "island": area, "gesture": gesture, "decision": "return"})
-                return True
-            next_area = choose_island(visited, last)
-            if next_area is None:
-                rec({"note": f"{LABEL[area]}島已到中心，可去的島都逛過或還在冷卻 → 回主區",
-                     "island": area, "gesture": gesture, "decision": "return",
-                     "visited": len(visited)})
-                return True
-            rec({"note": f"{LABEL[area]}島已到中心，切換島嶼",
-                 "island": area, "gesture": gesture, "decision": "switch"})
-            area = next_area
-            # 下一座島的進場由外層 while 重新送出。
+    teleport(area, rec)
+    rec({"note": f"[{LABEL[area]}] 開始採集", "big": True})
+    img = shot() if MEASURE else None
+    island_started = time.perf_counter()
+    gesture = 0
+    loop_count = 0
+    actions = (island_pass_actions(area)
+               if area == "monster_a" else island_actions(area, max_loops=None))
+    for act in actions:
+        if act[0] == ISLAND_RING_MARK:
+            loop_count += 1
             continue
+        d, px, override = route_act(act)
+        drag = override if override is not None else 300
+        img = leg(img, d, px, rec, f"{LABEL[area]}採集",
+                  drag_len=drag, settle=0)
+        gesture += 1
+        dwell = island_dwell_elapsed(island_started)
+        rec({"note": f"{LABEL[area]}島停留 {dwell:.1f}s，第{gesture}個手勢",
+             "island": area, "dwell_s": round(dwell, 3),
+             "gesture": gesture, "circle": loop_count, "loop": loop_count})
+    return img
 
 
 def main():
@@ -770,7 +718,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=None,
                     help="執行分鐘數（預設無限循環，按 Ctrl+C 停止）")
     ap.add_argument("--cycles", type=int, default=None,
-                    help="跑幾輪就停（預設不限；--cycles 1 ＝每個地區各採一次後結束）")
+                    help="跑幾輪就停（預設不限；--cycles 1 ＝每個主區各採一次後結束）")
     ap.add_argument("--wait", type=float, default=0,
                     help="每輪之間額外等幾秒（預設 0：靠林內慢走控制週期）")
     ap.add_argument("--verbose", action="store_true",
@@ -822,29 +770,25 @@ def main():
         if args.pearl_only:
             print("※ --pearl-only：只傳送到小村莊走珍珠，忽略冷卻，不走任何採集路段")
             return
-        print("\n排程（只去已刷新的地區；主區全在刷新 → 用空檔打島嶼）：")
-        print(f"  主區優先序：{' → '.join(LABEL[a] for a in MAIN_ORDER)}")
-        print("  每個區塊整條路線走完才換下一個（不會走到一半就傳送）")
+        print("\n排程（全部站點同一個優先順序；冷卻中的跳過，直到刷新才回去）：")
+        print(f"  優先順序：{' → '.join(LABEL[a] for a in schedule_order())}")
+        print("  每個區塊整條路線走完才換下一個（不會走到一半就傳送），走完就進入冷卻")
         for a in REFRESH:
             r = REFRESH[a]
             mark = ""
             if a in ISLANDS:
                 if a in ISLANDS_PAUSED:
                     mark = "　← 暫停中（不會去）"
-                else:
-                    mark = "　← 空檔才去" + ("" if ROUTES.get(a) else "，路線待填（跳過）")
+                elif not ROUTES.get(a):
+                    mark = "　← 路線待填（跳過）"
             print(f"  {LABEL[a]:8s} 刷新 {r:5.0f}s"
                   + ("（隨時可去）" if r <= 0 else "") + mark)
         print(f"  {'珍珠':8s} 冷卻 {PEARL_COOLDOWN:5.0f}s（附掛在小村莊，不會單獨跑一趟）")
-        print(f"  島嶼順序：{' → '.join(ISLAND_LABEL[a] for a in islands_active())}"
-              f"（冷卻結束最久先去；宣告順序只在同時結束時決定先後）")
-        print("  空檔規則：只挑冷卻結束的島，冷卻中的跳過；同一個窗口內每座島只去一次")
         if ISLANDS_PAUSED:
             print(f"  暫停中：{'、'.join(ISLAND_LABEL[a] for a in ISLANDS_PAUSED)}"
                   f"（路線保留，排程器不會傳送過去）")
-        print(f"  補空檔規則：一個窗口內每座島只去一次 → 最多 {len(islands_active())} 趟"
-              f"（一般島約 {ISLAND_TRIP_SECONDS:g}s、怪物島A約 {MONSTER_TRIP_SECONDS:g}s；"
-              f"逛完就回主區等樹）")
+        print(f"  全部都在冷卻 → 等最快好的那一個（不空跑）；"
+              f"一趟：一般島約 {ISLAND_TRIP_SECONDS:g}s、怪物島A約 {MONSTER_TRIP_SECONDS:g}s")
         print(f"　固定座標：愛心{HEART} 休息{REST_TAP}")
         return
 
@@ -904,51 +848,39 @@ def main():
             log.close()
         return
 
-    # --cycles counts only the primary village/start/farm stations.
+    # --cycles counts only the primary village/start/farm_b/farm stations.
     step_limit = primary_cycle_limit(args.cycles)
     last_visit = {}          # area → 上一次開始採集的時刻
     steps = 0
     last_first_cut = None
-    filler_visited = set()   # 這一輪補空檔已經逛過的島（小村莊重新採集就清空）
 
     try:
         while time.time() < deadline and (step_limit is None or steps < step_limit):
             now = time.time()
             area, wait = next_stop(now, last_visit, last_first_cut)
             if wait > 0:
-                if last_first_cut is not None:
-                    filler_deadline = min(last_first_cut + VILLAGE_FIRST_CUT_INTERVAL,
-                                          deadline)
-                    if now < filler_deadline:
-                        did_work = run_island_filler(rec, filler_deadline, filler_visited,
-                                                     last_visit)
-                        if did_work:
-                            continue
-                        # 沒有可去的島（都逛過）→ 直接等主區刷新，不要空轉。
-                        # 重新算一次 wait：剛剛補空檔可能已經跑到別的主區該上場了。
-                        _, wait_now = next_stop(time.time(), last_visit, last_first_cut)
-                        end = min(time.time() + wait_now, filler_deadline, deadline)
-                        while time.time() < end:
-                            time.sleep(min(1.0, end - time.time()))
-                        continue
+                # 所有站點都在冷卻 → 等最快好的那一個，不空跑。
                 rec({"note": f"{LABEL[area]} 還沒刷新，等 {wait:.0f}s", "big": True,
                      "show": f"等 {LABEL[area]} 刷新 {wait:.0f}s"})
-                end = min(time.time() + wait, deadline)
+                end = min(now + wait, deadline)
                 while time.time() < end:
                     time.sleep(min(2, end - time.time()))
-                if time.time() >= deadline:
-                    break
+                continue
+
+            last_visit[area] = time.time()          # 以「開始採集」為冷卻起點（保守）
+            if area in ISLANDS:
+                rec({"note": f"=== 島嶼：{LABEL[area]} ({time.strftime('%H:%M')}) ===",
+                     "big": True, "show": f"=== 島嶼：{LABEL[area]} ==="})
+                run_island(area, rec)
                 continue
 
             steps += 1
-            last_visit[area] = time.time()          # 以「開始採集」為刷新起點（保守）
             rec({"note": f"=== 第 {steps} 站：{LABEL[area]} ({time.strftime('%H:%M')}) ===",
                  "big": True, "show": f"=== 第 {steps} 站：{LABEL[area]} ==="})
 
             first_cut, _ = run_area(area, rec, args.no_pearl)
             if first_cut is not None:
                 last_first_cut = first_cut
-                filler_visited.clear()      # 小村莊重新採集 → 新的補空檔窗口
 
             if args.wait:
                 time.sleep(args.wait)

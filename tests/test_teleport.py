@@ -25,7 +25,8 @@ class TeleportTest(unittest.TestCase):
         cf._last_teleport_area = None
 
     def test_top_menu_gesture_wait_and_confirmed_destinations(self):
-        for area, tile in [('farm', (350, 1133)), ('village', (350, 2190)), ('start', (720, 2190)),
+        for area, tile in [('farm', (350, 1133)), ('farm_b', (1066, 1133)),
+                           ('village', (350, 2190)), ('start', (720, 2190)),
                            ('ice', (1066, 1480)), ('shark', (711, 1480)),
                            ('duck', (1066, 1830)), ('truffle', (711, 1830))]:
             with self.subTest(area=area):

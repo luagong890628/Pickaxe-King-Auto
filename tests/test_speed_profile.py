@@ -16,7 +16,7 @@ class SpeedProfileTest(unittest.TestCase):
 
         def leg(img, d, px, rec, label, **kwargs):
             calls.append((d, px, kwargs))
-            clock[0] += 10
+            clock[0] += 1
 
         with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
             cwd = os.getcwd()
@@ -27,7 +27,7 @@ class SpeedProfileTest(unittest.TestCase):
                       patch.object(cf.time, 'sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)),
                       patch.object(cf, 'teleport'), patch.object(cf, 'rest'),
                       patch.object(cf, 'pearl', side_effect=lambda rec, img: img),
-                      patch.object(cf, 'run_island_filler', return_value=False),
+                      patch.object(cf, 'run_island', side_effect=AssertionError('不應進島')),
                       patch.object(cf, 'leg', side_effect=leg),
                       patch.object(cf, 'shot', side_effect=AssertionError('不應截圖')),
                       contextlib.redirect_stdout(io.StringIO())):
@@ -48,8 +48,12 @@ class SpeedProfileTest(unittest.TestCase):
 
     def test_farm_route_distances_and_per_leg_drag(self):
         # 傳送落點已站在第 5 排，進場只剩往西 350 對齊排尾（'L' 進場段用 ENTRY_WEST_DRAG）
-        self.assertEqual(cf.ROUTES['farm'], [('L', 350.0)])
-        self.assertEqual(cf.route_drag('farm', 1), cf.ENTRY_WEST_DRAG)
+        for area in ('farm', 'farm_b'):
+            self.assertEqual(cf.ROUTES[area], [('L', 350.0)])
+            self.assertEqual(cf.route_drag(area, 1), cf.ENTRY_WEST_DRAG)
+        self.assertEqual(cf.TILE['farm_b'], (1066, 1133))
+        self.assertEqual(cf.LABEL['farm_b'], '自由農場B')
+        self.assertEqual(cf.FILL_ROUTE['farm_b'], cf.FILL_ROUTE['farm'])
 
     def test_farm_fill_walks_whole_route_with_farm_drag(self):
         calls = []
@@ -57,11 +61,14 @@ class SpeedProfileTest(unittest.TestCase):
         def leg(img, d, px, rec, label, **kwargs):
             calls.append((d, px, kwargs))
 
-        with patch.object(cf, 'leg', side_effect=leg):
-            cf.fill_cycle('farm', lambda o: None, None)
-
-        self.assertEqual([(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
-                         [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE['farm']])
+        for area in ('farm', 'farm_b'):
+            with self.subTest(area=area):
+                calls.clear()
+                with patch.object(cf, 'leg', side_effect=leg):
+                    cf.fill_cycle(area, lambda o: None, None)
+                self.assertEqual(
+                    [(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
+                    [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE[area]])
 
     def test_farm_fill_covers_row5_alone_then_two_bands(self):
         # 第 5 排 2 趟來回 → 北 250 → 3 趟來回＋單趟（停東端）→ 北 340 → 反向往 3 趟來回＋單趟（停西端）
@@ -91,7 +98,7 @@ class SpeedProfileTest(unittest.TestCase):
         self.assertIn(f'拖 {cf.FOREST_DRAG}px', text)
         sections = text.split('\n[')[1:]
         self.assertEqual(len(sections), len(cf.ROUTES))
-        for area, section in zip(('village', 'start', 'farm'), sections):
+        for area, section in zip(('village', 'start', 'farm_b', 'farm'), sections):
             for i, act in enumerate(cf.ROUTES[area], 1):
                 if act[0] == 'REST':
                     self.assertIn(f'{i}. 休息（點 {cf.REST_TAP}，等 {cf.REST_WAIT}s）', section)
@@ -109,7 +116,7 @@ class PerLegDragOverrideTest(unittest.TestCase):
     """單段拖曳覆寫：只放慢漏砍的那一段，其餘維持該區預設。"""
 
     def setUp(self):
-        self.saved = {a: list(cf.ROUTES[a]) for a in ('village', 'start', 'farm')}
+        self.saved = {a: list(cf.ROUTES[a]) for a in ('village', 'start', 'farm_b', 'farm')}
 
     def tearDown(self):
         for a, v in self.saved.items():
@@ -188,8 +195,9 @@ class PerLegSettleTest(unittest.TestCase):
             self.assertEqual(pauses, [], area)
 
     def test_farm_does_not_pause_yet(self):
-        self.assertEqual([n for n in range(1, len(cf.ROUTES['farm']) + 1)
-                          if cf.route_settle('farm', n)], [])
+        for area in ('farm', 'farm_b'):
+            self.assertEqual([n for n in range(1, len(cf.ROUTES[area]) + 1)
+                              if cf.route_settle(area, n)], [], area)
 
     def test_start_route_is_prefix_plus_village_rows(self):
         # 出帳篷就等於小村莊第一段北出來 → 只留北 450 與休息，不再往西

@@ -17,7 +17,9 @@ MINUTES = float(sys.argv[1]) if len(sys.argv) > 1 else 30.0
 
 
 def main():
-    dur = {a: area_seconds(a) for a in cf.REFRESH}
+    dur = {a: (cf.MONSTER_TRIP_SECONDS if a == "monster_a"
+               else cf.ISLAND_TRIP_SECONDS if a in cf.ISLANDS
+               else area_seconds(a)) for a in cf.REFRESH}
     pearl = (cf.PEARL_WEST + cf.PEARL_EAST) / cf.speed_of(cf.PEARL_DRAG) + cf.PEARL_WAIT
     end = MINUTES * 60
     now, last = 0.0, {}
@@ -45,7 +47,7 @@ def main():
 
     print(f"模擬 {MINUTES:g} 分鐘（一趟耗時："
           + "、".join(f"{cf.LABEL[a]} {dur[a]:.0f}s" for a in dur) + f"、珍珠 {pearl:.0f}s）")
-    print("  ※ 只模擬主區與珍珠；島嶼補空檔由 last_visit 冷卻決定，這裡不模擬")
+    print("  ※ 模擬全部站點與珍珠；島嶼一趟用估時（一般島 18s、怪物島A 61s）")
     for a in cf.REFRESH:
         c = counts[a]
         # 刷新 0＝不設門檻（暫停中的島）；不能拿來當除數。

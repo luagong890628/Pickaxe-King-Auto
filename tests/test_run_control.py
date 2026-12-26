@@ -49,8 +49,8 @@ class TestRunControl(unittest.TestCase):
     def test_explicit_time_limit_stops_between_stations(self):
         # 時間到就在「站與站之間」停，不會把某一區走到一半丟著
         calls, rows = self.run_simulated(['--minutes', '1'])
-        # 2026-12-13：自由農場A 最優先，所以第一站是農場
-        self.assertEqual(calls, ['farm'])
+        # 2026-12-26：小村莊＋起始之地最優先，所以第一站是小村莊
+        self.assertEqual(calls, ['village'])
         self.assertEqual(rows[-1]['站數'], 1)
 
 
