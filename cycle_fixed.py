@@ -300,10 +300,11 @@ VILLAGE_FIRST_CUT_INTERVAL = 105.0
 # 加傳送約 30 秒（2026-12-26 以專案自己的 hold_ms／OVERHEAD 模型重算；實際值待實機驗證）。
 # 用於 --dry-run、tools/schedule_sim.py 與人工估算；排程判斷只看 REFRESH。
 ISLAND_TRIP_SECONDS = 30.0
-# 怪物島 A 一趟約 61 秒（36 個手勢，2026-11-14 實跑 60.9s）；若用 0.44s／次開銷的模型
-# 估會到約 71 秒（按住 55.1s ＋ 36×0.44s），與實測差 10 秒 → 實際值待重新實機量測。
-# 同樣用於 --dry-run 說明、tools/schedule_sim.py 與測試上界，排程判斷不看秒數。
-MONSTER_TRIP_SECONDS = 61.0
+# 怪物島 A 改成橫排掃描（2026-12-26 使用者實測定案）：
+#   進場 2 手勢後走 6 排、每排東 1000 → 西 1000 來回兩趟（怪物血比較厚，單趟會漏），
+#   排距 170px，共 19 個手勢（進場 2 ＋ 6×2 ＋ 南 170×5），2026-12-26 實測 43.6 秒。
+#   原本的向內四圈螺旋＋反向往外一次是 36 手勢、約 65 秒，已由橫排取代。
+MONSTER_TRIP_SECONDS = 43.6
 
 ISLAND_LABEL = {"ice": "冰雪魔像島", "shark": "鯊魚島",
                 "duck": "鴨子島", "truffle": "松露島", "monster_a": "怪物島A"}
@@ -321,11 +322,24 @@ ISLAND_FIELD_H = 844.0
 ISLAND_LOOP_W = 1000.0
 ISLAND_LOOP_H = 850.0
 
+MONSTER_A_ROWS = 6
+MONSTER_A_ROW_PX = 170.0     # 排距（6 排涵蓋 0～850px，含最底排）
+MONSTER_A_ROW_W = ISLAND_LOOP_W   # 每排東西向 1000px（左右是水，走過頭會被夾住）
+
+
+def _monster_a_row_route():
+    """怪物島A：進場北550、西500 → 6 排橫向來回兩趟（每排東1000→西1000），排間南170。"""
+    acts = [("N", 550.0, 200), ("L", 500.0, 200)]
+    for i in range(MONSTER_A_ROWS):
+        acts += [("R", MONSTER_A_ROW_W, 200), ("L", MONSTER_A_ROW_W, 200)]
+        if i < MONSTER_A_ROWS - 1:
+            acts.append(("S", MONSTER_A_ROW_PX, 200))
+    return acts
+
+
 ISLAND_ROUTES = {
-    # 怪物島 A：進場與島內固定拖 200；走完四圈向內螺旋後，反向往外走一次。
-    "monster_a": [("N", 550.0, 200), ("L", 500.0, 200),
-                  ("S", ISLAND_LOOP_H, 200), ("R", ISLAND_LOOP_W, 200),
-                  ("N", ISLAND_LOOP_H, 200), ("L", ISLAND_LOOP_W, 200)],
+    # 怪物島 A：進場與島內固定拖 200；6 排橫向來回兩趟（見 _monster_a_row_route）。
+    "monster_a": _monster_a_row_route(),
     # 前 2 段＝進場（只走一次，把角色帶到生怪區的一個角落）；
     # 後 4 段＝一個完整外圈，之後每個循環由 ISLAND_SHRINK_PX 往內縮。
     # 四座外圈完全一樣（ISLAND_LOOP_W × ISLAND_LOOP_H），差別只在進場從哪個方向走進去。
@@ -372,7 +386,7 @@ REFRESH = {
     "farm_b": 280.0,    # 自由農場B 作物刷新 4 分 40 秒（使用者 2026-12-26 提供）
     # 島嶼冷卻（怪物島A／冰雪／鯊魚 使用者 2026-12-10 提供；鴨子／松露 2026-12-26 提供）：
     # 冷卻中不排，跟主區同一規則；島嶼之間公平輪替。
-    "monster_a": 140.0,  # 2 分 20 秒（一趟約 61 秒）
+    "monster_a": 140.0,  # 2 分 20 秒（一趟約 44 秒）
     "ice": 71.0,         # 1 分 11 秒（一趟約 30 秒）
     "shark": 71.0,       # 1 分 11 秒（一趟約 30 秒）
     "duck": 120.0,       # 2 分鐘（一趟約 30 秒；使用者 2026-12-26 提供）
@@ -419,17 +433,6 @@ def island_actions(area, max_loops=4):
         if i % loop_size == loop_size - 1:
             yield (ISLAND_RING_MARK,)
 
-
-def island_pass_actions(area):
-    """Return one inward spiral pass followed by its fixed outward reverse."""
-    inward = []
-    for act in island_actions(area, max_loops=4):
-        if act[0] != ISLAND_RING_MARK:
-            d, px, _ = act
-            inward.append((d, px, 200.0))
-    opposite = {"N": "S", "S": "N", "L": "R", "R": "L"}
-    outward = [(opposite[d], px, drag) for d, px, drag in reversed(inward)]
-    return inward + outward
 
 def island_dwell_elapsed(start):
     """Return real elapsed island dwell; ``start`` comes from perf_counter."""
@@ -705,7 +708,7 @@ def run_area(area, rec, no_pearl=False):
 def run_island(area, rec):
     """傳送到島嶼，把這一趟的路線完整走完（走完即進入冷卻）。
 
-    怪物島A 走向內四圈螺旋＋反向往外一次（`island_pass_actions`，36 個手勢）；
+    怪物島A 走 6 排橫向來回兩趟（`ROUTES['monster_a']`，19 個手勢，拖 200）；
     其餘島嶼走向內螺旋到中心（`island_actions`）。不中途切斷，下一站由 `next_stop` 決定。
     """
     teleport(area, rec)
@@ -714,8 +717,8 @@ def run_island(area, rec):
     island_started = time.perf_counter()
     gesture = 0
     loop_count = 0
-    actions = (island_pass_actions(area)
-               if area == "monster_a" else island_actions(area, max_loops=None))
+    actions = (ROUTES[area] if area == "monster_a"
+               else island_actions(area, max_loops=None))
     for act in actions:
         if act[0] == ISLAND_RING_MARK:
             loop_count += 1
@@ -727,10 +730,9 @@ def run_island(area, rec):
         gesture += 1
         dwell = island_dwell_elapsed(island_started)
         if area == "monster_a":
-            # 怪物島A 的 pass 已移除 RING 標記：進場 2 手勢後每 4 手勢一圈（向內四圈），
-            # 第 19 手勢起是反向往外，圈數固定記 4（原本 circle／loop 永遠是 0）。
+            # 怪物島A：進場 2 手勢不算排；之後每 3 手勢一組（東、西、南）＝一排
             loop_now = 0 if gesture <= ISLAND_ENTRY_LEGS else min(
-                4, (gesture - ISLAND_ENTRY_LEGS + 3) // 4)
+                MONSTER_A_ROWS, (gesture - ISLAND_ENTRY_LEGS + 2) // 3)
         else:
             loop_now = loop_count
         rec({"note": f"{LABEL[area]}島停留 {dwell:.1f}s，第{gesture}個手勢",
