@@ -10,7 +10,7 @@ from unittest.mock import patch
 import cycle_fixed as cf
 
 
-ADB_OVERHEAD = 0.44      # plan.py 實測：每次 adb swipe 除按住時間外的開銷（秒）
+ADB_OVERHEAD = 0.44      # 保守取舊值（plan.py 2026-12-26 實測校正為 0.26s／次）
 # 2026-12-26：舊版測試的 swipe 只推進按住時間（等於 0 開銷），會讓島嶼行程比實際短、
 # 時序壓線通過；這裡把開銷算進去，測試才反映實機節奏（島嶼一趟約 30s、怪物島A 約 61s）。
 

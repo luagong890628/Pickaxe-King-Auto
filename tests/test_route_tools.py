@@ -47,6 +47,11 @@ class RouteToolsTest(unittest.TestCase):
             self._run_leg_sleeps(['village', '1', '2', '3', '--no-teleport', '--no-measure']),
             [])
 
+    def test_start_settle_shifts_village_row_settle_by_prefix(self):
+        # 起始之地前段 2 段 vs 小村莊 1 段 → 段號平移 1；只平移橫排段（第 3 段起）
+        self.assertEqual(cf._start_settle({2: 9.0, 3: 0.5, 7: 0.2}), {4: 0.5, 8: 0.2})
+        self.assertEqual(cf._start_settle({}), {})
+
     def test_run_leg_honours_configured_dwell(self):
         # 把第 3 段設成要停 0.5，不給 --settle 時就只停那一次
         with patch.dict(cf.SETTLE_LEGS['village'], {3: 0.5}, clear=True):

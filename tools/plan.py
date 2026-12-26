@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cycle_fixed as cf
 
-OVERHEAD = 0.44      # 每次拖曳除了按住時間之外的額外開銷（實測 20 次拖曳多 8.8 秒）
-TELEPORT = 2.0       # 傳送（含冷卻外的固定等待）大約 2 秒
+OVERHEAD = 0.26      # 每次拖曳除按住時間外的額外開銷（2026-12-26 實測校正：農場 4.0s/18 次≈0.22、怪物島A 5.7s/19 次≈0.30）
+TELEPORT = 1.4       # 傳送（點愛心→選單→點目的地→等待）約 1.4 秒（2026-12-26：run_leg 傳送後再睡 2.5s，首段於 3.91s 按下）
 REST = cf.REST_WAIT
 
 

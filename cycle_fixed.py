@@ -488,10 +488,15 @@ def next_stop(now, last, village_first_cut=None):
 
 
 # 起始之地後段＝小村莊的橫排走法（START_ROWS）→ 停頓點直接沿用。
-# 段號要平移 _SHIFT：起始之地第 4 段＝小村莊第 3 段（第 1 排走完）…
+# 段號要平移 len(START_PREFIX)-1：起始之地第 4 段＝小村莊第 3 段（第 1 排走完）…
 # 用平移而不是寫死數字，日後前段再增減段落時對應關係會自動跟上。
-_SHIFT = len(START_PREFIX) - 1      # 前段 2 段 vs 小村莊前段 1 段（只差進場北與休息）
-SETTLE_LEGS["start"] = {n + _SHIFT: s for n, s in SETTLE_LEGS["village"].items() if n >= 3}
+def _start_settle(village_settle):
+    """把小村莊橫排段（第 3 段起）的停頓設定平移到起始之地的對應段號。"""
+    shift = len(START_PREFIX) - 1
+    return {n + shift: s for n, s in village_settle.items() if n >= 3}
+
+
+SETTLE_LEGS["start"] = _start_settle(SETTLE_LEGS["village"])
 
 # 每區從第幾段開始是共用的小村莊橫排（拖 VILLAGE_DRAG）；前面的段是進場或休息。
 # 用「第幾段開始」描述，不在 route_drag 裡分區域寫死：前段增減時只改這裡。
