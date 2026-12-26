@@ -288,17 +288,18 @@ START_PREFIX = [
 ISLANDS = ("monster_a", "ice", "shark", "duck", "truffle")
 # 暫停中的島：路線、座標、刷新設定全部保留，但是排程器不會傳送過去。
 ISLANDS_PAUSED = ()
-ISLAND_ENTRY_LEGS = 2
-ISLAND_SHRINK_PX = 100.0       # 每個循環的每段距離向內縮 100px
+ISLAND_ENTRY_LEGS = 2          # 怪物島A／冰雪／鯊魚／松露／鴨子（螺旋）的進場手勢數
+ISLAND_ROWS = 5                # 冰雪／鯊魚／松露：5 排橫向（2026-12-26 使用者：少走一排、排距拉大）
+ISLAND_SHRINK_PX = 100.0       # 鴨子島仍走螺旋：每個循環的每段距離向內縮 100px
 VILLAGE_FIRST_CUT_INTERVAL = 105.0
 
-# 一趟島的實際耗時（傳送 → 下一座傳送）。2026-10-29 由 6 小時執行紀錄統計，
-# 當時外圈只有 800×400 級別，約 13.6～15.2 秒；2026-10-30 外圈放大到生怪區滿版後
-# 舊估 18 秒是「兩圈」的數字，但 `run_island` 實際走完整條螺旋：20 個手勢、共 10,900px，
-# 拖 300（552px/秒）→ 按住 19.8s ＋ 20 次手勢開銷（實測 0.44s／次）8.8s ≈ 28.6s，
-# 加傳送約 30 秒（2026-12-26 以專案自己的 hold_ms／OVERHEAD 模型重算；實際值待實機驗證）。
+# 一趟島的實際耗時（傳送 → 下一座傳送）。
+# 2026-12-26 橫排實測：6 排（排距 140）時 17.6～18.0s；改成 5 排、排距 175、
+#   進場北 140、冰雪拖 270 後重測：冰雪 15.9s、鯊魚 15.4s、松露 14.9s（取約 16 秒；原螺旋約 30 秒）。
+# 鴨子島布局不同（傳送落點在西側中段）暫時維持螺旋，仍估約 30 秒、尚未實測。
 # 用於 --dry-run、tools/schedule_sim.py 與人工估算；排程判斷只看 REFRESH。
-ISLAND_TRIP_SECONDS = 30.0
+ISLAND_TRIP_SECONDS = 16.0
+DUCK_TRIP_SECONDS = 30.0
 # 怪物島 A 改成橫排掃描（2026-12-26 使用者實測定案）：
 #   進場 2 手勢後走 6 排、每排東 1000 → 西 1000 來回兩趟（怪物血比較厚，單趟會漏），
 #   排距 170px，共 19 個手勢（進場 2 ＋ 6×2 ＋ 南 170×5），2026-12-26 實測 43.6 秒。
@@ -310,18 +311,26 @@ ISLAND_LABEL = {"ice": "冰雪魔像島", "shark": "鯊魚島",
 
 # 生怪區實測尺寸（東 × 南）。2026-10-29 冰雪魔像島：
 #   A 西北、B 東北 = 東 1000；A → D = 南 844。
-# 四座島**布局相同、只有傳送落點不同**（使用者 2026-10-26 確認），所以四座共用這組尺寸。
-# 外圈實際走的距離（使用者 2026-10-30 實走定案）：
-#   東/西 1000 = 實測值剛好（東/西是水，走過頭會卡住，不會歪）
-#   南/北  850 = 實測 844 + 6px 保險（南是柵欄、北是水，同樣會卡住）
-# 四邊都是硬邊界 → 走過頭只是浪費幾毫秒，走不足會留下一條掃不到的邊；
-# 而且任一角落出發，走完第一圈就會貼到真正的邊界上。
-ISLAND_LOOP_W = 1000.0
-ISLAND_LOOP_H = 850.0
+# 四座島**布局相同、只有傳送落點不同**（使用者 2026-10-26 確認）；鴨子島水平寬度 850。
+# 2026-12-26 使用者定案：冰雪／鯊魚／松露改「橫排掃描」（像小村莊、農場、怪物島A），
+#   5 排、每排單趟、排距 175px（比打擊範圍約 170px 略大，大概掃過就夠），拖 300（552px/秒）。
+#   排長 900 比區塊窄，兩端不硬撞水牆；最後一排停在邊界內側，
+#   不會走到區塊以外（不踩到島外碼頭）。
+#   傳送落點在**南緣**，先往北 100 進到島內 → 西 500 到西南角 → 5 排由下往上。
+# 鴨子島布局比較奇怪（傳送落點在西側中段），2026-12-26 先維持原本的向內螺旋（見 ISLAND_ROUTES）。
+ISLAND_ROW_PX = 900.0          # 冰雪／鯊魚／松露每排左右走多遠
+ISLAND_ROW_STEP = 175.0        # 排距（往北換排；5 排＝y 140／315／490／665／840，最後一排距北緣 4px）
+ISLAND_ENTRY_N = 140.0         # 從南緣傳送落點往北進到島內（2026-12-26 使用者：北 100 → 140 多一些些）
+ISLAND_DRAG = 300              # 島內拖曳（552px/秒）
+ICE_DRAG = 270                 # 冰雪島走慢一些些（2026-12-26 使用者指定；270 ≈ 500px/秒）
+ISLAND_LOOP_H = 850.0          # 鴨子島螺旋：南北向一辺（實測 844 + 6px 保險）
 
+# 怪物島 A（2026-12-26 使用者實測定案）：怪物血比較厚，每排要來回兩趟（單趟會漏）：
+#   進場北 550、西 500 → 6 排、每排東 1000 → 西 1000 來回兩趟、排距 170px、南換排，
+#   共 19 個手勢，實測 43.6 秒（原螺旋 36 手勢約 65 秒已移除）。
 MONSTER_A_ROWS = 6
 MONSTER_A_ROW_PX = 170.0     # 排距（6 排涵蓋 0～850px，含最底排）
-MONSTER_A_ROW_W = ISLAND_LOOP_W   # 每排東西向 1000px（左右是水，走過頭會被夾住）
+MONSTER_A_ROW_W = 1000.0     # 每排東西向 1000px（左右是水，走過頭會被夾住）
 
 
 def _monster_a_row_route():
@@ -334,24 +343,35 @@ def _monster_a_row_route():
     return acts
 
 
+def _island_row_route(entry, first, row_px, step_px, step_dir, drag=ISLAND_DRAG):
+    """進場後 5 排橫向單趟：每排走一次、排間換排（最後一排不換）。
+
+    first＝第一排方向（R／L，之後每排反向）；step_dir＝換排方向（N 由下往上）。
+    """
+    other = "L" if first == "R" else "R"
+    acts = list(entry)
+    for i in range(ISLAND_ROWS):
+        acts.append((first if i % 2 == 0 else other, row_px, drag))
+        if i < ISLAND_ROWS - 1:
+            acts.append((step_dir, step_px, drag))
+    return acts
+
+
+def _south_up_entry(drag=ISLAND_DRAG):
+    """冰雪／鯊魚／松露的進場：南緣往北 140 進島內、西 500 到西南角。"""
+    return [("N", ISLAND_ENTRY_N, drag), ("L", 500.0, drag)]
+
+
 ISLAND_ROUTES = {
-    # 怪物島 A：進場與島內固定拖 200；6 排橫向來回兩趟（見 _monster_a_row_route）。
     "monster_a": _monster_a_row_route(),
-    # 前 2 段＝進場（只走一次，把角色帶到生怪區的一個角落）；
-    # 後 4 段＝一個完整外圈，之後每個循環由 ISLAND_SHRINK_PX 往內縮。
-    # 四座外圈完全一樣（ISLAND_LOOP_W × ISLAND_LOOP_H），差別只在進場從哪個方向走進去。
-    "ice": [("N", 950.0, 300), ("L", 500.0, 300),
-            ("S", ISLAND_LOOP_H, 300), ("R", ISLAND_LOOP_W, 300),
-            ("N", ISLAND_LOOP_H, 300), ("L", ISLAND_LOOP_W, 300)],      # 西北角進：南→東→北→西
-    "shark": [("N", 950.0, 300), ("L", 500.0, 300),
-              ("S", ISLAND_LOOP_H, 300), ("R", ISLAND_LOOP_W, 300),
-              ("N", ISLAND_LOOP_H, 300), ("L", ISLAND_LOOP_W, 300)],    # 先照冰雪島進場與外圈
+    "ice": _island_row_route(_south_up_entry(ICE_DRAG), "R", ISLAND_ROW_PX,
+                             ISLAND_ROW_STEP, "N", drag=ICE_DRAG),
+    "shark": _island_row_route(_south_up_entry(), "R", ISLAND_ROW_PX, ISLAND_ROW_STEP, "N"),
+    # 鴨子島：暫時維持向內螺旋（前 2 段進場，後 4 段是外圈；由 island_actions 展開）。
     "duck": [("R", 1000.0, 300), ("N", 250.0, 300),
              ("L", 850.0, 300), ("S", ISLAND_LOOP_H, 300),
              ("R", 850.0, 300), ("N", ISLAND_LOOP_H, 300)],     # 東北角進：西→南→東→北
-    "truffle": [("N", 950.0, 300), ("L", 500.0, 300),
-                ("S", ISLAND_LOOP_H, 300), ("R", ISLAND_LOOP_W, 300),
-                ("N", ISLAND_LOOP_H, 300), ("L", ISLAND_LOOP_W, 300)],  # 先照冰雪島進場與外圈
+    "truffle": _island_row_route(_south_up_entry(), "R", ISLAND_ROW_PX, ISLAND_ROW_STEP, "N"),
 }
 
 ROUTES = {
@@ -384,10 +404,10 @@ REFRESH = {
     # 島嶼冷卻（怪物島A／冰雪／鯊魚 使用者 2026-12-10 提供；鴨子／松露 2026-12-26 提供）：
     # 冷卻中不排，跟主區同一規則；島嶼之間公平輪替。
     "monster_a": 140.0,  # 2 分 20 秒（一趟約 44 秒）
-    "ice": 71.0,         # 1 分 11 秒（一趟約 30 秒）
-    "shark": 71.0,       # 1 分 11 秒（一趟約 30 秒）
-    "duck": 120.0,       # 2 分鐘（一趟約 30 秒；使用者 2026-12-26 提供）
-    "truffle": 110.0,    # 1 分 50 秒（一趟約 30 秒；使用者 2026-12-26 提供）
+    "ice": 71.0,         # 1 分 11 秒（一趟約 18 秒）
+    "shark": 71.0,       # 1 分 11 秒（一趟約 18 秒）
+    "duck": 120.0,       # 2 分鐘（一趟約 30 秒，仍走螺旋；使用者 2026-12-26 提供）
+    "truffle": 110.0,    # 1 分 50 秒（一趟約 18 秒；使用者 2026-12-26 提供）
 }
 # 加新場地時：ROUTES 加路線、LABEL 加名稱、這裡加刷新秒數、MAIN_PRIORITY 加位置，
 # 排程器就會自動排進去（漏填 MAIN_PRIORITY 會在 import 時 ValueError）。
@@ -416,7 +436,7 @@ ISLAND_RING_MARK = "RING"      # 一圈結束的標記（island_actions → run_
 
 
 def island_actions(area, max_loops=4):
-    """進場一次，然後以四段螺旋向內掃描；每兩段各縮 100px。"""
+    """鴨子島用的向內螺旋：進場一次，然後四段外圈循環、每兩段各縮 100px。"""
     route = ROUTES[area]
     yield from route[:ISLAND_ENTRY_LEGS]
     loop = [route_act(act) for act in route[ISLAND_ENTRY_LEGS:]]
@@ -710,8 +730,9 @@ def run_area(area, rec, no_pearl=False):
 def run_island(area, rec):
     """傳送到島嶼，把這一趟的路線完整走完（走完即進入冷卻）。
 
-    怪物島A 走 6 排橫向來回兩趟（`ROUTES['monster_a']`，19 個手勢，拖 200）；
-    其餘島嶼走向內螺旋到中心（`island_actions`）。不中途切斷，下一站由 `next_stop` 決定。
+    怪物島A 6 排來回兩趟（19 手勢、拖 200）；冰雪／鯊魚／松露由南往北 5 排單趟
+    （11 手勢、拖 300）；鴨子島布局不同，維持向內螺旋（`island_actions`，20 手勢、拖 300）。
+    不中途切斷，下一站由 `next_stop` 決定。
     """
     teleport(area, rec)
     rec({"note": f"[{LABEL[area]}] 開始採集", "big": True})
@@ -719,24 +740,28 @@ def run_island(area, rec):
     island_started = time.perf_counter()
     gesture = 0
     loop_count = 0
-    actions = (ROUTES[area] if area == "monster_a"
-               else island_actions(area, max_loops=None))
+    actions = (island_actions(area, max_loops=None) if area == "duck"
+               else ROUTES[area])
     for act in actions:
         if act[0] == ISLAND_RING_MARK:
             loop_count += 1
             continue
         d, px, override = route_act(act)
-        drag = override if override is not None else 300
+        drag = override if override is not None else ISLAND_DRAG
         img = leg(img, d, px, rec, f"{LABEL[area]}採集",
                   drag_len=drag, settle=0)
         gesture += 1
         dwell = island_dwell_elapsed(island_started)
-        if area == "monster_a":
-            # 怪物島A：進場 2 手勢不算排；之後每 3 手勢一組（東、西、南）＝一排
+        if area == "duck":
+            loop_now = loop_count
+        elif area == "monster_a":
+            # 怪物島A：每排兩趟（東、西）＋南換排，3 手勢一排
             loop_now = 0 if gesture <= ISLAND_ENTRY_LEGS else min(
                 MONSTER_A_ROWS, (gesture - ISLAND_ENTRY_LEGS + 2) // 3)
         else:
-            loop_now = loop_count
+            # 冰雪／鯊魚／松露：每排單趟＋換排，2 手勢一排（最後一排只有 1 手勢）
+            loop_now = 0 if gesture <= ISLAND_ENTRY_LEGS else min(
+                ISLAND_ROWS, (gesture - ISLAND_ENTRY_LEGS + 1) // 2)
         rec({"note": f"{LABEL[area]}島停留 {dwell:.1f}s，第{gesture}個手勢",
              "island": area, "dwell_s": round(dwell, 3),
              "gesture": gesture, "circle": loop_now, "loop": loop_now})

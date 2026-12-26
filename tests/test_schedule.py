@@ -127,7 +127,7 @@ class NextStopTest(unittest.TestCase):
         dur = {"village": 16.4, "start": 18.4, "farm_b": 51.4, "farm": 51.4,
                "monster_a": cf.MONSTER_TRIP_SECONDS,
                "ice": cf.ISLAND_TRIP_SECONDS, "shark": cf.ISLAND_TRIP_SECONDS,
-               "duck": cf.ISLAND_TRIP_SECONDS, "truffle": cf.ISLAND_TRIP_SECONDS}
+               "duck": cf.DUCK_TRIP_SECONDS, "truffle": cf.ISLAND_TRIP_SECONDS}
         now, last, counts = 0.0, {}, {a: 0 for a in cf.schedule_order()}
         first_cut = None
         while now < 30 * 60:

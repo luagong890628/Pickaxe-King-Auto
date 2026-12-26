@@ -1,4 +1,3 @@
-import itertools
 import unittest
 from unittest.mock import patch
 
@@ -82,29 +81,64 @@ class IslandRouteTest(unittest.TestCase):
         self.assertEqual(len(route), 19)
         self.assertEqual(cf.MONSTER_TRIP_SECONDS, 43.6)
 
-    def test_island_rings_are_spiral(self):
-        """四段螺旋：每兩段各縮一個 shrink，沒有額外內移手勢。"""
-        acts = list(itertools.islice(cf.island_actions("ice", max_loops=2), 20))
-        base = [cf.route_act(a) for a in cf.ISLAND_ROUTES["ice"][cf.ISLAND_ENTRY_LEGS:]]
-        self.assertEqual(acts[:2], list(cf.ISLAND_ROUTES["ice"][:cf.ISLAND_ENTRY_LEGS]))
-        expected = [(d, px - (i // 2) * cf.ISLAND_SHRINK_PX, override)
-                    for i, (d, px, override) in enumerate(base * 2)]
-        self.assertEqual(acts[2:6], expected[:4])
-        self.assertEqual(acts[6], (cf.ISLAND_RING_MARK,))
-        self.assertEqual(acts[7:11], expected[4:8])
-        self.assertEqual(acts[11], (cf.ISLAND_RING_MARK,))
+    def test_three_islands_sweep_five_single_pass_rows(self):
+        """2026-12-26 實測定案：冰雪／鯊魚／松露由南往北，5 排單趟、排距 175。"""
+        for area in ("ice", "shark", "truffle"):
+            drag = cf.ICE_DRAG if area == "ice" else 300
+            with self.subTest(area=area):
+                route = cf.ROUTES[area]
+                self.assertEqual(route[:2], [('N', cf.ISLAND_ENTRY_N, drag),
+                                             ('L', 500.0, drag)])
+                self.assertEqual(len(route), 11)          # 進場 2＋5 排＋換排 4
+                rows = [px for d, px, _ in route[2:] if d in "LR"]
+                steps = [px for d, px, _ in route[2:] if d in "NS"]
+                self.assertEqual(rows, [cf.ISLAND_ROW_PX] * 5)
+                self.assertEqual(steps, [cf.ISLAND_ROW_STEP] * 4)
+                self.assertTrue(all(d in "NS" and px == cf.ISLAND_ROW_STEP
+                                    for d, px, _ in route[2:] if d in "NS"))
+                self.assertTrue(all(d == "N" for d, _, _ in route[2:] if d in "NS"))
+                self.assertTrue(all(act[2] == drag for act in route))
+        self.assertEqual(cf.ISLAND_ROWS, 5)
+        self.assertEqual(cf.ISLAND_ENTRY_N, 140.0)
+        self.assertEqual(cf.ICE_DRAG, 270)
+        self.assertLess(cf.speed_of(cf.ICE_DRAG), cf.speed_of(300))
+        self.assertEqual(cf.ISLAND_TRIP_SECONDS, 16.0)
+        self.assertEqual(cf.DUCK_TRIP_SECONDS, 30.0)
 
-    def test_all_islands_use_max_field_loop(self):
-        """四座島布局相同：外圈都是實走定案的 ISLAND_LOOP_W × ISLAND_LOOP_H（怪物島A 改橫排，不在此列）。"""
-        w, h = cf.ISLAND_LOOP_W, cf.ISLAND_LOOP_H
-        expected_widths = {"duck": [850.0, 850.0]}
-        for area in ("ice", "shark", "duck", "truffle"):
-            loop = [cf.route_act(a) for a in
-                    cf.ISLAND_ROUTES[area][cf.ISLAND_ENTRY_LEGS:]]
-            self.assertEqual(len(loop), 4, area)
-            self.assertEqual(sorted(p for d, p, _ in loop if d in "NS"), [h, h], area)
-            self.assertEqual(sorted(p for d, p, _ in loop if d in "LR"),
-                             expected_widths.get(area, [w, w]), area)
+    def test_duck_island_keeps_the_inward_spiral_for_now(self):
+        """鴨子島布局不同（落點在西側中段），2026-12-26 先維持螺旋。"""
+        self.assertEqual(cf.ROUTES['duck'],
+                         [('R', 1000.0, 300), ('N', 250.0, 300),
+                          ('L', 850.0, 300), ('S', cf.ISLAND_LOOP_H, 300),
+                          ('R', 850.0, 300), ('N', cf.ISLAND_LOOP_H, 300)])
+        acts = [a for a in cf.island_actions('duck', max_loops=None)
+                if a[0] != cf.ISLAND_RING_MARK]
+        self.assertEqual(len(acts), 20)
+
+    def test_island_row_routes_stay_inside_the_field(self):
+        """走完一趟不會離開生怪區（x 在區塊寬內、y 距南緣 0～844 內，不踩島外碼頭）。"""
+        def walk(route, x, ny):
+            """x＝相對中心（東正）；ny＝距南緣往北的距離。"""
+            xs, nys = [x], [ny]
+            for d, px, _ in route:
+                if d == "R":
+                    x += px
+                elif d == "L":
+                    x -= px
+                elif d == "N":
+                    ny += px
+                else:
+                    ny -= px
+                xs.append(x)
+                nys.append(ny)
+            return xs, nys
+
+        for area in ("ice", "shark", "truffle"):
+            xs, nys = walk(cf.ROUTES[area], 0.0, 0.0)       # 傳送落點＝南緣中央
+            self.assertGreaterEqual(min(xs), -500.0, area)
+            self.assertLessEqual(max(xs), 500.0, area)
+            self.assertGreaterEqual(min(nys), 0.0, area)
+            self.assertLessEqual(max(nys), 844.0, area)
 
     def test_island_dwell_uses_real_elapsed_seconds(self):
         with patch.object(cf.time, "perf_counter", return_value=112.5):
@@ -129,10 +163,22 @@ class RunIslandTest(unittest.TestCase):
             cf.run_island(area, rows.append)
         return moves, transfers, rows
 
-    def test_ice_island_teleports_and_walks_whole_spiral_once(self):
+    def test_ice_island_teleports_and_walks_five_rows_south_to_north(self):
         moves, transfers, rows = self.exercise_run_island('ice')
         self.assertEqual(transfers, [('ice', 100.0)])
-        expected = [(a[0], a[1]) for a in cf.island_actions('ice', max_loops=None)
+        self.assertEqual([(d, px) for _, d, px, _ in moves],
+                         [(act[0], act[1]) for act in cf.ROUTES['ice']])
+        self.assertEqual(len(moves), 11)
+        self.assertTrue(all(drag == cf.ICE_DRAG for _, _, _, drag in moves))
+        runtime = [r for r in rows if 'dwell_s' in r]
+        self.assertEqual(runtime[-1]['dwell_s'], 11.0)
+        self.assertEqual(runtime[-1]['circle'], 5)
+        self.assertTrue(any(r.get('big') and '開始採集' in r['note'] for r in rows))
+
+    def test_duck_island_still_walks_the_whole_spiral(self):
+        moves, transfers, rows = self.exercise_run_island('duck')
+        self.assertEqual(transfers, [('duck', 100.0)])
+        expected = [(a[0], a[1]) for a in cf.island_actions('duck', max_loops=None)
                     if a[0] != cf.ISLAND_RING_MARK]
         self.assertEqual([(d, px) for _, d, px, _ in moves], expected)
         self.assertEqual(len(moves), 20)
@@ -140,7 +186,6 @@ class RunIslandTest(unittest.TestCase):
         runtime = [r for r in rows if 'dwell_s' in r]
         self.assertEqual(runtime[-1]['dwell_s'], 20.0)
         self.assertEqual(runtime[-1]['circle'], 4)
-        self.assertTrue(any(r.get('big') and '開始採集' in r['note'] for r in rows))
 
     def test_monster_island_walks_full_pass_with_200_drag(self):
         moves, transfers, rows = self.exercise_run_island('monster_a')
@@ -159,7 +204,7 @@ class RunIslandTest(unittest.TestCase):
     def test_island_run_is_not_cut_short_by_wall_clock(self):
         # 走完整個流程才回主迴圈；--minutes 到期也在走完這一趟後才停
         moves, _, _ = self.exercise_run_island('ice', seconds=1000.0)
-        self.assertEqual(len(moves), 20)
+        self.assertEqual(len(moves), 11)
 
 
 class FarmFillTest(unittest.TestCase):

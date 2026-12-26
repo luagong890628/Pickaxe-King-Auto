@@ -157,7 +157,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
                 last_heart[area] = pending
 
     def test_real_main_minutes_expiry_on_island_stops_without_village_transfer(self):
-        # 8 分鐘：到期（580s）落在鴨子島那一趟（568.7s 出發），走完島上流程就停
+        # 8 分鐘：到期（580s）落在松露島那一趟（565.2s 出發），走完島上流程就停
         clock, events = self.real_main_events(8.0)
         transfers = [(point, at) for kind, point, at in events
                      if kind == 'tap' and point in cf.TILE.values()]
@@ -166,7 +166,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
         self.assertLess(clock.now, deadline + cf.ISLAND_TRIP_SECONDS)
         # 4 次小村莊站，島嶼不會多傳送回村
         self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 4)
-        self.assertEqual(transfers[-1][0], cf.TILE['duck'])
+        self.assertEqual(transfers[-1][0], cf.TILE['truffle'])
         self.assert_transfers_follow_cooldown(events)
         movement = [args for kind, args, _ in events if kind == 'swipe' and args[:2] == cf.DRAG]
         drag = cf.DRAG[0], cf.DRAG[1]
@@ -177,9 +177,9 @@ class SchedulerIntegrationTest(unittest.TestCase):
         self.assertIn(movement[-1][2:4], legal)
 
     def test_real_main_rotates_every_zone_and_respects_cooldowns(self):
-        # 14 分鐘（含 adb 開銷）：主區四站 → 村莊 → 起始 → 怪物島A → 農場 → 村莊 → 起始 →
-        # 農場B → 農場 → 村莊 → 起始 → 冰雪 → 農場 → 村莊 → 起始 → 鯊魚 → 農場B → 村莊 →
-        # 起始 → 農場 → 鴨子 → 村莊 → 起始 → 松露。
+        # 14 分鐘（含 adb 開銷）：村莊→起始→農場B→農場 → 村莊→起始→怪物島A→農場 →
+        # 村莊→起始→冰雪→鯊魚→農場B → 村莊→起始→農場→鴨子→松露 → 村莊→起始→農場→怪物島A →
+        # 村莊→起始→農場B→農場 → 村莊→起始→冰雪→鯊魚→農場。
         # 每區都只在冷卻結束後才再傳送過去；9 個站點（含鴨子、松露）都要走到。
         clock, events = self.real_main_events(14.0)
         hits = [(point, at) for kind, point, at in events
