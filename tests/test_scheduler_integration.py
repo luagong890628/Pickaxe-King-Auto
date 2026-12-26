@@ -186,7 +186,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
                 if kind == 'tap' and point in cf.TILE.values()]
         transfers = [point for point, _ in hits]
         village = cf.TILE['village']
-        self.assertEqual(transfers.count(village), 6)
+        self.assertEqual(transfers.count(village), 7)
         self.assertFalse(any(a == b == village for a, b in zip(transfers, transfers[1:])))
         for area in cf.schedule_order():
             self.assertIn(cf.TILE[area], transfers, area)
