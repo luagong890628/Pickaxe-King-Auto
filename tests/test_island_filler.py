@@ -6,32 +6,39 @@ import cycle_fixed as cf
 
 
 class IslandOrderTest(unittest.TestCase):
-    def test_island_order_monster_then_ice_then_shark(self):
-        """使用者 2026-12-08：怪物島A 第一順位；鯊魚島、冰雪魔像島在後面（鴨子、松露暫停）。"""
-        self.assertEqual(cf.islands_active(), ("monster_a", "ice", "shark"))
+    def test_all_five_islands_in_declaration_order(self):
+        """宣告順序：怪物島A → 冰雪魔像島 → 鯊魚島 → 鴨子島 → 松露島（同分時的順序）。"""
+        self.assertEqual(cf.islands_active(),
+                         ("monster_a", "ice", "shark", "duck", "truffle"))
         self.assertEqual(cf.schedule_order(),
                          ("village", "start", "farm_b", "farm",
-                          "monster_a", "ice", "shark"))
+                          "monster_a", "ice", "shark", "duck", "truffle"))
 
-    def test_paused_islands_are_never_scheduled_but_keep_their_routes(self):
-        """鴨子、松露路線留著但不排程。"""
-        self.assertEqual(cf.ISLANDS_PAUSED, ("duck", "truffle"))
-        self.assertNotIn("duck", cf.schedule_order())
-        self.assertNotIn("truffle", cf.schedule_order())
+    def test_duck_and_truffle_are_in_the_rotation_with_their_cooldowns(self):
+        """使用者 2026-12-26：鴨子、松露也排進公平輪替；冷卻 120／110 秒。"""
+        self.assertEqual(cf.ISLANDS_PAUSED, ())
         self.assertTrue(cf.ROUTES["duck"] and cf.ROUTES["truffle"])
         self.assertEqual(cf.TILE["duck"], (1066, 1830))
         self.assertEqual(cf.TILE["truffle"], (711, 1830))
+        self.assertEqual(cf.REFRESH["duck"], 120.0)
+        self.assertEqual(cf.REFRESH["truffle"], 110.0)
+        # 暫停機制仍在：把島加回 ISLANDS_PAUSED 就不會排
+        with patch.object(cf, "ISLANDS_PAUSED", ("duck",)):
+            self.assertNotIn("duck", cf.schedule_order())
+            self.assertIn("truffle", cf.schedule_order())
 
     def test_island_cooldowns_match_the_game(self):
-        """使用者 2026-12-10 提供的島嶼冷卻：怪物島A 2分20秒，冰雪、鯊魚 1分11秒。"""
+        """使用者提供的島嶼冷卻：怪物島A 140 秒；冰雪、鯊魚 71 秒；鴨子 120、松露 110 秒。"""
         self.assertEqual(cf.REFRESH["monster_a"], 140.0)
         self.assertEqual(cf.REFRESH["ice"], 71.0)
         self.assertEqual(cf.REFRESH["shark"], 71.0)
+        self.assertEqual(cf.REFRESH["duck"], 120.0)
+        self.assertEqual(cf.REFRESH["truffle"], 110.0)
 
     def test_island_returns_only_after_its_cooldown(self):
         """冷卻沒到就不會再排到同一座島，直到冷卻結束。"""
         last = {a: 1e9 for a in cf.MAIN_ORDER}      # 主區遠在天邊，只看島嶼
-        last["monster_a"] = last["ice"] = last["shark"] = 0.0
+        last.update({a: 0.0 for a in cf.islands_active()})
         now, seen = 0.0, []
         for _ in range(100):
             area, wait = cf.next_stop(now, last)
@@ -46,7 +53,7 @@ class IslandOrderTest(unittest.TestCase):
 
     def test_skips_islands_without_route(self):
         with patch.dict(cf.ROUTES, {"monster_a": []}, clear=False):
-            self.assertEqual(cf.islands_active(), ("ice", "shark"))
+            self.assertEqual(cf.islands_active(), ("ice", "shark", "duck", "truffle"))
             self.assertNotIn("monster_a", cf.schedule_order())
             self.assertEqual(cf.next_stop(0.0, {})[0], "village")
 
@@ -144,6 +151,13 @@ class RunIslandTest(unittest.TestCase):
         self.assertEqual(len(moves), 36)
         self.assertTrue(all(drag == 200 for _, _, _, drag in moves))
         self.assertEqual(rows[-1]['dwell_s'], 36.0)
+        # 進場 2 手勢不算圈；之後每 4 手勢一圈（向內四圈），往外固定記第 4 圈
+        loops = {r['gesture']: (r['circle'], r['loop']) for r in rows if 'gesture' in r}
+        self.assertEqual(loops[1], (0, 0))
+        self.assertEqual(loops[2], (0, 0))
+        self.assertEqual(loops[6], (1, 1))
+        self.assertEqual(loops[18], (4, 4))
+        self.assertEqual(loops[36], (4, 4))
 
     def test_island_run_is_not_cut_short_by_wall_clock(self):
         # 走完整個流程才回主迴圈；--minutes 到期也在走完這一趟後才停

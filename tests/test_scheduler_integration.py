@@ -10,6 +10,11 @@ from unittest.mock import patch
 import cycle_fixed as cf
 
 
+ADB_OVERHEAD = 0.44      # plan.py 實測：每次 adb swipe 除按住時間外的開銷（秒）
+# 2026-12-26：舊版測試的 swipe 只推進按住時間（等於 0 開銷），會讓島嶼行程比實際短、
+# 時序壓線通過；這裡把開銷算進去，測試才反映實機節奏（島嶼一趟約 30s、怪物島A 約 61s）。
+
+
 class FakeClock:
     def __init__(self):
         self.now = 0.0
@@ -92,15 +97,15 @@ class SchedulerIntegrationTest(unittest.TestCase):
             by_area[area] = at
         for area in cf.schedule_order():
             self.assertIn(area, by_area, area)
-        self.assertNotIn('duck', by_area)
-        self.assertNotIn('truffle', by_area)
 
     def test_no_ready_zone_sleeps_instead_of_spinning(self):
+        # 五座島都有冷卻；先暫停全部島，才測得到「全站都在冷卻」的等待分支。
         def run_area(area, rec, no_pearl, clock):
             clock.now += 10.0
             return (clock.now if area == 'village' else None), None
 
-        clock, stations, islands, _ = self.run_main(1.5, run_area)
+        with patch.object(cf, 'ISLANDS_PAUSED', ('duck', 'truffle')):
+            clock, stations, islands, _ = self.run_main(1.5, run_area)
         self.assertLess(len(stations), 5)
         self.assertTrue(any(seconds > 0 for seconds in clock.sleeps))
         self.assertLess(len(clock.sleeps), 100)
@@ -115,7 +120,7 @@ class SchedulerIntegrationTest(unittest.TestCase):
 
         def swipe(*args):
             events.append(('swipe', args, clock.now))
-            clock.now += args[-1] / 1000
+            clock.now += args[-1] / 1000 + ADB_OVERHEAD
 
         with tempfile.TemporaryDirectory() as tmp:
             cwd = os.getcwd()
@@ -152,15 +157,15 @@ class SchedulerIntegrationTest(unittest.TestCase):
                 last_heart[area] = pending
 
     def test_real_main_minutes_expiry_on_island_stops_without_village_transfer(self):
-        # 4.5 分鐘：到期（370s）落在冰雪魔像島那一趟，走完島上流程就停
-        clock, events = self.real_main_events(4.5)
+        # 8 分鐘：到期（580s）落在冰雪魔像島那一趟（566.9s 出發），走完島上流程就停
+        clock, events = self.real_main_events(8.0)
         transfers = [(point, at) for kind, point, at in events
                      if kind == 'tap' and point in cf.TILE.values()]
-        deadline = 100.0 + 270.0
+        deadline = 100.0 + 480.0
         self.assertGreaterEqual(clock.now, deadline)
-        self.assertLess(clock.now, deadline + cf.MONSTER_TRIP_SECONDS)
-        # 3 次小村莊站（100.9、210.7、335.4s），島嶼不會多傳送回村
-        self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 3)
+        self.assertLess(clock.now, deadline + cf.ISLAND_TRIP_SECONDS)
+        # 4 次小村莊站（101.4、238.0、396.1、532.7s），島嶼不會多傳送回村
+        self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 4)
         self.assertEqual(transfers[-1][0], cf.TILE['ice'])
         self.assert_transfers_follow_cooldown(events)
         movement = [args for kind, args, _ in events if kind == 'swipe' and args[:2] == cf.DRAG]
@@ -172,20 +177,19 @@ class SchedulerIntegrationTest(unittest.TestCase):
         self.assertIn(movement[-1][2:4], legal)
 
     def test_real_main_rotates_every_zone_and_respects_cooldowns(self):
-        # 6 分鐘：主區四站，之後村莊、起始，接著輪到怪物島A、冰雪魔像島；
-        # 每區都只在冷卻結束後才再傳送過去，暫停中的島不會出現。
-        clock, events = self.real_main_events(6.0)
+        # 14 分鐘（含 adb 開銷）：主區四站 → 村莊 → 起始 → 怪物島A → 農場 → 村莊 → 起始 →
+        # 農場B → 農場 → 村莊 → 起始 → 冰雪 → 農場 → 村莊 → 起始 → 鯊魚 → 農場B → 村莊 →
+        # 起始 → 農場 → 鴨子 → 村莊 → 起始 → 松露。
+        # 每區都只在冷卻結束後才再傳送過去；9 個站點（含鴨子、松露）都要走到。
+        clock, events = self.real_main_events(14.0)
         hits = [(point, at) for kind, point, at in events
                 if kind == 'tap' and point in cf.TILE.values()]
         transfers = [point for point, _ in hits]
         village = cf.TILE['village']
-        self.assertEqual(transfers.count(village), 3)
+        self.assertEqual(transfers.count(village), 6)
         self.assertFalse(any(a == b == village for a, b in zip(transfers, transfers[1:])))
-        self.assertIn(cf.TILE['farm_b'], transfers)
-        self.assertIn(cf.TILE['ice'], transfers)
-        self.assertIn(cf.TILE['monster_a'], transfers)
-        self.assertNotIn(cf.TILE['duck'], transfers)
-        self.assertNotIn(cf.TILE['truffle'], transfers)
+        for area in cf.schedule_order():
+            self.assertIn(cf.TILE[area], transfers, area)
         # 第一次出場照優先序：小村莊 → 起始之地 → 農場B → 農場A
         self.assertEqual(transfers[:4], [cf.TILE[a] for a in cf.MAIN_ORDER])
         self.assert_transfers_follow_cooldown(events)

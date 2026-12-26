@@ -47,10 +47,12 @@ def main():
 
     print(f"模擬 {MINUTES:g} 分鐘（一趟耗時："
           + "、".join(f"{cf.LABEL[a]} {dur[a]:.0f}s" for a in dur) + f"、珍珠 {pearl:.0f}s）")
-    print("  ※ 模擬全部站點與珍珠；島嶼一趟用估時（一般島 18s、怪物島A 61s）")
-    for a in cf.REFRESH:
+    print(f"  ※ 模擬全部站點與珍珠；島嶼一趟用估時（一般島 {cf.ISLAND_TRIP_SECONDS:g}s、"
+          f"怪物島A {cf.MONSTER_TRIP_SECONDS:g}s）")
+    order = list(cf.schedule_order()) + [a for a in cf.REFRESH if a not in cf.schedule_order()]
+    for a in order:
         c = counts[a]
-        # 刷新 0＝不設門檻（暫停中的島）；不能拿來當除數。
+        # 五島公平輪替，每座都有自己的冷卻（鴨子 120、松露 110 秒，2026-12-26 使用者提供）。
         limit = f"刷新上限 {int(end // cf.REFRESH[a]):2d} 次" if cf.REFRESH[a] > 0 else "不設門檻"
         print(f"  {cf.LABEL[a]:8s} 去 {c:2d} 次（{limit}）"
               f"＝ {c * dur[a]:5.0f}s")

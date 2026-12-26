@@ -1,4 +1,4 @@
-"""機械化固定流程：全部站點依固定優先順序輪流，冷卻中的跳過，直到刷新才回去。
+"""機械化固定流程：主區依固定優先順序、島嶼之間公平輪替，冷卻中的跳過，直到刷新才回去。
 
 全部固定座標、固定路線 px，預設不截圖、不偵測、不量測。
 
@@ -270,28 +270,36 @@ START_PREFIX = [
 ]
 
 
-# ---- 島嶼：跟主區同一個優先順序輪流（不另外「補空檔」）----
+# ---- 島嶼：主區都在冷卻時才輪島嶼；島嶼之間公平輪替 ----
 # 使用者 2026-12-26：每個區塊都是去一次、走完整個流程就進入冷卻；
 # 冷卻時間沒到就不會再去，直到刷新才輪到它。
-# 優先順序：小村莊＋起始之地 → 自由農場B → 自由農場A → 怪物島A → 冰雪魔像島 → 鯊魚島。
-# 宣告順序（怪物島 A → 冰雪魔像 → 鯊魚 → 鴨子 → 松露）決定島嶼間的優先序
-# （使用者 2026-12-08：怪物島擺在最前面，鯊魚島、冰雪魔像島後面）。
+# 主區固定優先順序：小村莊 → 起始之地 → 自由農場B → 自由農場A（MAIN_PRIORITY）。
+# 島嶼（五座）全部公平輪替：只挑冷卻已結束的島，誰的冷卻最早結束（等最久）誰先去；
+# 同時結束（含第一次都沒去過）才照宣告順序（怪物島 A → 冰雪魔像 → 鯊魚 → 鴨子 → 松露）。
+# 沒有「補時」或「空檔島」的分別：每座島都有自己的冷卻，冷卻沒到不會排，時間到就進公平輪替。
+# 為什麼島嶼不固定順序：主區四站幾乎佔滿時間，島嶼只能吃「主區全冷卻」的空檔；
+# 空檔約 295 秒一次，比怪物島A 的 140 秒冷卻長，固定順序會讓怪物島A 每次都排第一，
+# 後面的島永遠輪不到（2026-12-26 模擬 30～180 分鐘皆 0 次）。公平輪替後每座島都會走到。
+# 鴨子島、松露島 2026-12-26 重新加入排程（冷卻 120／110 秒，使用者提供）；鴨子、松露原本
+# 2026-12-03 暫停，現在 ISLANDS_PAUSED 是空的，要再暫停就把島名加進來。
 # 路線還空著的島排程器會自動跳過（不會傳送過去發呆）。
 ISLANDS = ("monster_a", "ice", "shark", "duck", "truffle")
 # 暫停中的島：路線、座標、刷新設定全部保留，但是排程器不會傳送過去。
-# 使用者 2026-12-03：四島只留冰雪魔像、鯊魚。要恢復某一座就把它從這裡拿掉。
-ISLANDS_PAUSED = ("duck", "truffle")
+ISLANDS_PAUSED = ()
 ISLAND_ENTRY_LEGS = 2
 ISLAND_SHRINK_PX = 100.0       # 每個循環的每段距離向內縮 100px
 VILLAGE_FIRST_CUT_INTERVAL = 105.0
 
 # 一趟島的實際耗時（傳送 → 下一座傳送）。2026-10-29 由 6 小時執行紀錄統計，
 # 當時外圈只有 800×400 級別，約 13.6～15.2 秒；2026-10-30 外圈放大到生怪區滿版後
-# 估計約 18 秒（進場 2.4s + 兩圈 7.4s×2 + 傳送 1.2s），實際值待實機驗證。
-# 只用在 --dry-run 的說明與人工估算；排程判斷只看 REFRESH。
-ISLAND_TRIP_SECONDS = 18.0
-# 怪物島 A 一趟約 61 秒（36 個手勢，2026-11-14 實跑 60.9s），比一般島長很多；
-# 同樣只用在 --dry-run 說明、估算與測試上界，排程判斷不看秒數。
+# 舊估 18 秒是「兩圈」的數字，但 `run_island` 實際走完整條螺旋：20 個手勢、共 10,900px，
+# 拖 300（552px/秒）→ 按住 19.8s ＋ 20 次手勢開銷（實測 0.44s／次）8.8s ≈ 28.6s，
+# 加傳送約 30 秒（2026-12-26 以專案自己的 hold_ms／OVERHEAD 模型重算；實際值待實機驗證）。
+# 用於 --dry-run、tools/schedule_sim.py 與人工估算；排程判斷只看 REFRESH。
+ISLAND_TRIP_SECONDS = 30.0
+# 怪物島 A 一趟約 61 秒（36 個手勢，2026-11-14 實跑 60.9s）；若用 0.44s／次開銷的模型
+# 估會到約 71 秒（按住 55.1s ＋ 36×0.44s），與實測差 10 秒 → 實際值待重新實機量測。
+# 同樣用於 --dry-run 說明、tools/schedule_sim.py 與測試上界，排程判斷不看秒數。
 MONSTER_TRIP_SECONDS = 61.0
 
 ISLAND_LABEL = {"ice": "冰雪魔像島", "shark": "鯊魚島",
@@ -345,8 +353,9 @@ LABEL = {"village": "小村莊", "start": "起始之地", "farm_b": "自由農�
 
 # ---- 排程：各地區的資源刷新時間（秒）----
 # 主區的優先順序寫在下面的 `MAIN_PRIORITY`（不靠這張表的宣告順序）：
-#   2026-12-26 使用者：無論如何小村莊＋起始之地優先，再來自由農場B、自由農場A，
-#   再來怪物島A 等島嶼；全部站點同一個優先順序，冷卻中的跳過。
+#   2026-12-26 使用者：無論如何小村莊＋起始之地優先，再來自由農場B、自由農場A；
+#   主區都在冷卻時才輪到島嶼，島嶼之間照「冷卻最早結束（等最久）者先」公平輪替
+#   （見 next_stop；使用者同日確認主要目標是每個站點都要走到，不能讓後面的島永遠排不到）。
 #   在此之前（2026-12-13）是自由農場A 最重要，只要重生了就先去，
 #   但一個區塊一定整條路線走完才換下一個，不會走到一半就傳送。
 # 為什麼要這個：以前是「小村莊→起始之地→農場」固定一輪，不管有沒有刷新。
@@ -358,13 +367,13 @@ REFRESH = {
     "start": 100.0,     # 起始之地與小村莊同一批樹
     "farm": 115.0,      # 自由農場A 作物刷新 1 分 55 秒（使用者 2026-12-10 提供；舊值 240）
     "farm_b": 280.0,    # 自由農場B 作物刷新 4 分 40 秒（使用者 2026-12-26 提供）
-    # 島嶼冷卻（使用者 2026-12-10 提供）：冷卻中不排，跟主區同一規則。
+    # 島嶼冷卻（怪物島A／冰雪／鯊魚 使用者 2026-12-10 提供；鴨子／松露 2026-12-26 提供）：
+    # 冷卻中不排，跟主區同一規則；島嶼之間公平輪替。
     "monster_a": 140.0,  # 2 分 20 秒（一趟約 61 秒）
-    "ice": 71.0,         # 1 分 11 秒（一趟約 18 秒）
-    "shark": 71.0,       # 1 分 11 秒（一趟約 18 秒）
-    # 鴨子、松露暫停中（ISLANDS_PAUSED），還沒有冷卻數據 → 0＝不設門檻。
-    "duck": 0.0,
-    "truffle": 0.0,
+    "ice": 71.0,         # 1 分 11 秒（一趟約 30 秒）
+    "shark": 71.0,       # 1 分 11 秒（一趟約 30 秒）
+    "duck": 120.0,       # 2 分鐘（一趟約 30 秒；使用者 2026-12-26 提供）
+    "truffle": 110.0,    # 1 分 50 秒（一趟約 30 秒；使用者 2026-12-26 提供）
 }
 # 加新場地時：ROUTES 加路線、LABEL 加名稱、這裡加刷新秒數、MAIN_PRIORITY 加位置，
 # 排程器就會自動排進去（漏填 MAIN_PRIORITY 會在 import 時 ValueError）。
@@ -385,7 +394,7 @@ def islands_active():
 
 
 def schedule_order():
-    """全部站點（主區＋沒暫停、有路線的島）的固定優先順序。"""
+    """全部站點的宣告順序（主區固定優先 + 沒暫停、有路線的島）。島嶼之間只是同分時的順序。"""
     return MAIN_ORDER + islands_active()
 
 
@@ -445,13 +454,18 @@ def primary_cycle_limit(cycles):
 def next_stop(now, last, village_first_cut=None):
     """排程器：回傳 (地區, 還要等幾秒)。等 0 表示現在就可以去。
 
-    全部站點（小村莊、起始之地、自由農場B、自由農場A、怪物島A、冰雪魔像島、
-    鯊魚島）共用同一個優先順序 `schedule_order()`；只挑刷新時間已到（冷卻結束）
-    的站點，照優先順序挑第一個。全部都在冷卻 → 回傳最快好的那個＋要等多久。
+    兩層：
+    1. **主區**（小村莊、起始之地、自由農場B、自由農場A）照 `MAIN_ORDER` 固定優先，
+       只挑刷新時間已到（冷卻結束）的，挑第一個。
+    2. 主區全都在冷卻 → 從冷卻已結束的**島嶼**（五座，含鴨子島、松露島）裡挑「冷卻最早結束
+       （等最久）」的那座；同時結束（含第一次都沒去過）才照 `schedule_order()` 的宣告順序。
+       島嶼不固定順序，否則主區空窗約 295 秒一次、比怪物島A 冷卻 140 秒長，
+       排在前面的島每次都會被選走，後面的島永遠輪不到。
+    全部站點都在冷卻 → 回傳最快好的那個＋要等多久。
     每個站點去一次、走完整個流程就進入冷卻（REFRESH），冷卻中不會再去。
 
     village_first_cut：小村莊第一刀時間，未滿 105 秒前不排小村莊。
-    last[area] = 上一次「開始採集」的時刻；沒去過視為 -inf（永遠最優先）。
+    last[area] = 上一次「開始採集」的時刻；沒去過視為 -inf（第一次照宣告順序補齊）。
     """
     order = schedule_order()
     ready_at = {}
@@ -460,9 +474,12 @@ def next_stop(now, last, village_first_cut=None):
         if a == "village" and village_first_cut is not None:
             t = max(t, village_first_cut + VILLAGE_FIRST_CUT_INTERVAL)
         ready_at[a] = t
-    for a in order:
+    for a in MAIN_ORDER:
         if ready_at[a] <= now:
             return a, 0.0
+    islands_ready = [a for a in islands_active() if ready_at[a] <= now]
+    if islands_ready:
+        return min(islands_ready, key=lambda a: (ready_at[a], order.index(a))), 0.0
     soonest = min(order, key=lambda a: ready_at[a])
     return soonest, max(0.0, ready_at[soonest] - now)
 
@@ -706,9 +723,16 @@ def run_island(area, rec):
                   drag_len=drag, settle=0)
         gesture += 1
         dwell = island_dwell_elapsed(island_started)
+        if area == "monster_a":
+            # 怪物島A 的 pass 已移除 RING 標記：進場 2 手勢後每 4 手勢一圈（向內四圈），
+            # 第 19 手勢起是反向往外，圈數固定記 4（原本 circle／loop 永遠是 0）。
+            loop_now = 0 if gesture <= ISLAND_ENTRY_LEGS else min(
+                4, (gesture - ISLAND_ENTRY_LEGS + 3) // 4)
+        else:
+            loop_now = loop_count
         rec({"note": f"{LABEL[area]}島停留 {dwell:.1f}s，第{gesture}個手勢",
              "island": area, "dwell_s": round(dwell, 3),
-             "gesture": gesture, "circle": loop_count, "loop": loop_count})
+             "gesture": gesture, "circle": loop_now, "loop": loop_now})
     return img
 
 
@@ -770,8 +794,10 @@ def main():
         if args.pearl_only:
             print("※ --pearl-only：只傳送到小村莊走珍珠，忽略冷卻，不走任何採集路段")
             return
-        print("\n排程（全部站點同一個優先順序；冷卻中的跳過，直到刷新才回去）：")
-        print(f"  優先順序：{' → '.join(LABEL[a] for a in schedule_order())}")
+        print("\n排程（主區固定優先；主區都在冷卻才輪島嶼，島嶼之間冷卻最早結束者先）：")
+        print(f"  主區優先順序：{' → '.join(LABEL[a] for a in MAIN_ORDER)}")
+        print(f"  島嶼：{' → '.join(LABEL[a] for a in islands_active())}"
+              "（第一次照此順序；之後誰冷卻最早結束誰先去，同時結束才照此順序）")
         print("  每個區塊整條路線走完才換下一個（不會走到一半就傳送），走完就進入冷卻")
         for a in REFRESH:
             r = REFRESH[a]

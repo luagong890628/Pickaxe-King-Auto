@@ -36,7 +36,7 @@ class TeleportTest(unittest.TestCase):
                     ('swipe', (720, 850, 720, 2250, 300)), ('wait', cf.TELEPORT_WAIT),
                     ('tap', tile), ('wait', cf.TELEPORT_WAIT)])
 
-    def test_monster_a_is_enabled_as_filler_with_independent_route(self):
+    def test_monster_a_is_enabled_as_station_with_independent_route(self):
         self.assertEqual(cf.TILE['monster_a'], (350, 793))
         self.assertEqual(cf.ISLANDS, ('monster_a', 'ice', 'shark', 'duck', 'truffle'))
         self.assertEqual(cf.ROUTES['monster_a'][0], ('N', 550.0, 200))
