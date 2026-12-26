@@ -157,16 +157,16 @@ class SchedulerIntegrationTest(unittest.TestCase):
                 last_heart[area] = pending
 
     def test_real_main_minutes_expiry_on_island_stops_without_village_transfer(self):
-        # 8 分鐘：到期（580s）落在冰雪魔像島那一趟（566.9s 出發），走完島上流程就停
-        clock, events = self.real_main_events(8.0)
+        # 9 分鐘：到期（640s）落在鴨子島那一趟（630.0s 出發），走完島上流程就停
+        clock, events = self.real_main_events(9.0)
         transfers = [(point, at) for kind, point, at in events
                      if kind == 'tap' and point in cf.TILE.values()]
-        deadline = 100.0 + 480.0
+        deadline = 100.0 + 540.0
         self.assertGreaterEqual(clock.now, deadline)
         self.assertLess(clock.now, deadline + cf.ISLAND_TRIP_SECONDS)
-        # 4 次小村莊站（101.4、238.0、396.1、532.7s），島嶼不會多傳送回村
-        self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 4)
-        self.assertEqual(transfers[-1][0], cf.TILE['ice'])
+        # 5 次小村莊站（農場採收縮短後 9 分鐘內排到 5 次），島嶼不會多傳送回村
+        self.assertEqual(sum(point == cf.TILE['village'] for point, _ in transfers), 5)
+        self.assertEqual(transfers[-1][0], cf.TILE['duck'])
         self.assert_transfers_follow_cooldown(events)
         movement = [args for kind, args, _ in events if kind == 'swipe' and args[:2] == cf.DRAG]
         drag = cf.DRAG[0], cf.DRAG[1]
