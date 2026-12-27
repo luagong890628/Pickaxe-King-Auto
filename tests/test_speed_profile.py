@@ -73,7 +73,7 @@ class SpeedProfileTest(unittest.TestCase):
     def test_farm_fill_walks_four_lines_with_half_trips_on_upper_lines(self):
         # 四條線（每條吃自己＋上面一排；下面那排已被前一條線清掉，上排趟數遞減，但不能只走 1 趟來回）：
         #   第1、2排 2 趟來回（4 手勢）→ 第2、3排 1.5 趟（3）→ 第3、4排 1.5 趟（3）→ 第4、5排 2 趟來回（4，保險）
-        # 三段北移總和 200+268+92 = 560px（與舊版 200+360 相同）
+        # 三段北移 px 合計 177+237+81 = 495px（跑速為表值 1.13 倍 → 實走約 560px，落點同舊版）
         route = cf.FILL_ROUTE['farm']
         self.assertEqual(route[:4], (('R', 700.0), ('L', 700.0)) * 2)
         self.assertEqual(route[4], ('N', cf.FARM_NORTH_PX))
@@ -82,7 +82,7 @@ class SpeedProfileTest(unittest.TestCase):
         self.assertEqual(route[9:12], (('L', 700.0), ('R', 700.0), ('L', 700.0)))
         self.assertEqual(route[12], ('N', cf.FARM_NORTH3_PX))
         self.assertEqual(route[13:], (('R', 700.0), ('L', 700.0)) * 2)
-        self.assertEqual(cf.FARM_NORTH_PX + cf.FARM_NORTH2_PX + cf.FARM_NORTH3_PX, 560.0)
+        self.assertEqual(cf.FARM_NORTH_PX + cf.FARM_NORTH2_PX + cf.FARM_NORTH3_PX, 495.0)
         self.assertEqual(cf.FARM_PASSES, {"row12": 4, "row23": 3, "row34": 3, "row45": 4})
 
     def test_long_movement_is_one_gesture_without_sleep(self):
