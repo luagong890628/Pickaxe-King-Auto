@@ -231,7 +231,7 @@ class PerLegSettleTest(unittest.TestCase):
 
 
 class PearlTest(unittest.TestCase):
-    """珍珠：往西 1080 → 點 (721,1839) → 往東 1080 回原位；冷卻 10 分鐘。"""
+    """珍珠：往西 1080 → 點 (721,1839) → 往東 950 回原位；冷卻 10 分鐘。"""
 
     def setUp(self):
         self.saved = cf._pearl_at
@@ -257,8 +257,9 @@ class PearlTest(unittest.TestCase):
         calls, tap = self._run()
         self.assertEqual([(d, px) for d, px, _, _ in calls],
                          [('L', cf.PEARL_WEST), ('R', cf.PEARL_EAST)])
-        # 去程和回程距離必須相同，才會回到傳送落點
-        self.assertEqual(cf.PEARL_WEST, cf.PEARL_EAST)
+        # 2026-12-27 實測：去程往西被地形擋在約 950px，回程等距 1080 會多走 124～141px；
+        # 回程少 130px 才會回到傳送落點（--pearl-only 三次高信心量測 -12／-1／0px）。
+        self.assertEqual(cf.PEARL_WEST - cf.PEARL_EAST, 130.0)
         tap.assert_called_once_with(*cf.REST_TAP)
         self.assertGreater(cf._pearl_at, 0)
 
