@@ -209,8 +209,9 @@ class RunIslandTest(unittest.TestCase):
 
 class FarmFillTest(unittest.TestCase):
     def test_farm_fill_route_is_not_shortened_by_deadline(self):
-        # 採收路線固定：四條線（第1、2排→第2、3排→第3、4排→第4、5排），上排 1.5 趟、第4線 2 趟保險
-        self.assertEqual(cf.FILL_ROUTE["farm"][0], ("R", 700.0))
+        # 採收路線固定：先北到第1線，四條線（第1、2排→第2、3排→第3、4排→第4、5排），上排 1.5 趟、第4線 2 趟保險
+        self.assertEqual(cf.FILL_ROUTE["farm"][0], ("N", cf.FARM_START_NORTH_PX))
+        self.assertEqual(cf.FILL_ROUTE["farm"][1], ("R", 700.0))
         # 4（第1、2排 2 趟）＋ 3（第2、3排）＋ 3（第3、4排）＋ 4（第4、5排 2 趟）＝ 14 趟單程，其中東向 7 趟
         self.assertEqual([d for d, _ in cf.FILL_ROUTE["farm"]].count("R"), 7)
         self.assertEqual(cf.FILL_ROUTE["farm_b"], cf.FILL_ROUTE["farm"])

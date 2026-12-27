@@ -71,18 +71,20 @@ class SpeedProfileTest(unittest.TestCase):
                     [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE[area]])
 
     def test_farm_fill_walks_four_lines_with_half_trips_on_upper_lines(self):
-        # 四條線（每條吃自己＋上面一排；下面那排已被前一條線清掉，上排趟數遞減，但不能只走 1 趟來回）：
-        #   第1、2排 2 趟來回（4 手勢）→ 第2、3排 1.5 趟（3）→ 第3、4排 1.5 趟（3）→ 第4、5排 2 趟來回（4，保險）
-        # 三段北移 px 合計 177+237+81 = 495px（跑速為表值 1.13 倍 → 實走約 560px，落點同舊版）
+        # 四條線（每條走在負責的兩排正中間；下面那排已被前一條線清掉，上排趟數遞減，但不能只走 1 趟來回）：
+        #   北84 到第1線（第1、2排中間）2 趟來回（4 手勢）→ 北164 到第2線（第2、3排）1.5 趟（3）
+        #   → 北170 到第3線（第3、4排）1.5 趟（3）→ 北167 到第4線（第4、5排）2 趟來回（4，保險）
+        # 四段北移 px 合計 84+164+170+167 = 585px（跑速為表值 1.12 倍 → 實走約 655px：94.5／184／190／187）
         route = cf.FILL_ROUTE['farm']
-        self.assertEqual(route[:4], (('R', 700.0), ('L', 700.0)) * 2)
-        self.assertEqual(route[4], ('N', cf.FARM_NORTH_PX))
-        self.assertEqual(route[5:8], (('R', 700.0), ('L', 700.0), ('R', 700.0)))
-        self.assertEqual(route[8], ('N', cf.FARM_NORTH2_PX))
-        self.assertEqual(route[9:12], (('L', 700.0), ('R', 700.0), ('L', 700.0)))
-        self.assertEqual(route[12], ('N', cf.FARM_NORTH3_PX))
-        self.assertEqual(route[13:], (('R', 700.0), ('L', 700.0)) * 2)
-        self.assertEqual(cf.FARM_NORTH_PX + cf.FARM_NORTH2_PX + cf.FARM_NORTH3_PX, 495.0)
+        self.assertEqual(route[:5], (('N', cf.FARM_START_NORTH_PX), ('R', 700.0), ('L', 700.0),
+                                     ('R', 700.0), ('L', 700.0)))
+        self.assertEqual(route[5], ('N', cf.FARM_NORTH_PX))
+        self.assertEqual(route[6:9], (('R', 700.0), ('L', 700.0), ('R', 700.0)))
+        self.assertEqual(route[9], ('N', cf.FARM_NORTH2_PX))
+        self.assertEqual(route[10:13], (('L', 700.0), ('R', 700.0), ('L', 700.0)))
+        self.assertEqual(route[13], ('N', cf.FARM_NORTH3_PX))
+        self.assertEqual(route[14:], (('R', 700.0), ('L', 700.0)) * 2)
+        self.assertEqual(cf.FARM_START_NORTH_PX + cf.FARM_NORTH_PX + cf.FARM_NORTH2_PX + cf.FARM_NORTH3_PX, 585.0)
         self.assertEqual(cf.FARM_PASSES, {"row12": 4, "row23": 3, "row34": 3, "row45": 4})
 
     def test_long_movement_is_one_gesture_without_sleep(self):
