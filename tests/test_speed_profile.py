@@ -38,7 +38,7 @@ class SpeedProfileTest(unittest.TestCase):
         for a in cf.MAIN_ORDER:
             expected += [(cf.route_act(act)[:2], cf.route_drag(a, i), cf.route_settle(a, i))
                          for i, act in enumerate(cf.ROUTES[a], 1) if act[0] != 'REST']
-            # 農場走完進場後，再照 FILL_ROUTE 掃三條橫線（同一組速度、不停頓）
+            # 農場走完進場後，再照 FILL_ROUTE 掃四條橫線（同一組速度、不停頓）
             expected += [((d, px), cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE.get(a, ())]
         self.assertEqual(len(calls), len(expected))
         for (d, px, kw), (want, drag, settle) in zip(calls, expected):
@@ -70,16 +70,20 @@ class SpeedProfileTest(unittest.TestCase):
                     [(d, px, kw['drag_len'], kw['settle']) for d, px, kw in calls],
                     [(d, px, cf.FARM_DRAG, 0.0) for d, px in cf.FILL_ROUTE[area]])
 
-    def test_farm_fill_covers_row5_alone_then_two_bands(self):
-        # 第 5 排 2 趟來回 → 北 200 → 第 3 排 2 趟來回 → 北 390 → 第 1、2 排 3 趟來回＋單趟（停東端）
-        # 兩段往北要保持「後段比前段長」的比例（第 1、2 排離第 5 排比第 3 排更遠）
+    def test_farm_fill_walks_four_lines_with_half_trips_on_upper_lines(self):
+        # 四條線（每條吃自己＋上面一排；下面那排已被前一條線清掉，上排趟數遞減，但不能只走 1 趟來回）：
+        #   第1、2排 2 趟來回（4 手勢）→ 第2、3排 1.5 趟（3）→ 第3、4排 1.5 趟（3）→ 第4、5排 2 趟來回（4，保險）
+        # 三段北移總和 200+268+92 = 560px（與舊版 200+360 相同）
         route = cf.FILL_ROUTE['farm']
         self.assertEqual(route[:4], (('R', 700.0), ('L', 700.0)) * 2)
         self.assertEqual(route[4], ('N', cf.FARM_NORTH_PX))
-        self.assertEqual(route[5:9], (('R', 700.0), ('L', 700.0)) * 2)
-        self.assertEqual(route[9], ('N', cf.FARM_NORTH2_PX))
-        self.assertEqual(route[10:], (('R', 700.0), ('L', 700.0)) * 3 + (('R', 700.0),))
-        self.assertGreater(cf.FARM_NORTH2_PX, cf.FARM_NORTH_PX)
+        self.assertEqual(route[5:8], (('R', 700.0), ('L', 700.0), ('R', 700.0)))
+        self.assertEqual(route[8], ('N', cf.FARM_NORTH2_PX))
+        self.assertEqual(route[9:12], (('L', 700.0), ('R', 700.0), ('L', 700.0)))
+        self.assertEqual(route[12], ('N', cf.FARM_NORTH3_PX))
+        self.assertEqual(route[13:], (('R', 700.0), ('L', 700.0)) * 2)
+        self.assertEqual(cf.FARM_NORTH_PX + cf.FARM_NORTH2_PX + cf.FARM_NORTH3_PX, 560.0)
+        self.assertEqual(cf.FARM_PASSES, {"row12": 4, "row23": 3, "row34": 3, "row45": 4})
 
     def test_long_movement_is_one_gesture_without_sleep(self):
         with (patch.object(cf, 'MEASURE', False), patch.object(cf.adb, 'swipe') as swipe,
