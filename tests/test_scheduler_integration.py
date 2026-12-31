@@ -157,12 +157,12 @@ class SchedulerIntegrationTest(unittest.TestCase):
                 last_heart[area] = pending
 
     def test_real_main_minutes_expiry_on_island_stops_without_village_transfer(self):
-        # 8 分鐘：到期（580s）落在鯊魚島那一趟（568.3s 出發），走完島上流程就停
-        # （2026-12-27 農場改四線遞減 5/4/3/5 趟、21 手勢後，農場每趟縮短約 8 秒，整條時間軸提前）
-        clock, events = self.real_main_events(8.0)
+        # 7.8 分鐘：到期（568s）落在鯊魚島那一趟（566.1s 出發），走完島上流程就停
+        # （2027-01-01 農場改 5/4/4/4、取消進場北移後，整條時間軸提前）
+        clock, events = self.real_main_events(7.8)
         transfers = [(point, at) for kind, point, at in events
                      if kind == 'tap' and point in cf.TILE.values()]
-        deadline = 100.0 + 480.0
+        deadline = 100.0 + 468.0
         self.assertGreaterEqual(clock.now, deadline)
         self.assertLess(clock.now, deadline + cf.ISLAND_TRIP_SECONDS)
         # 4 次小村莊站，島嶼不會多傳送回村
